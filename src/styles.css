@@ -487,3 +487,29 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .stage-preview { text-align: center; padding: 30px 18px; }
 .play-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 14px; margin-bottom: 12px; flex-wrap: wrap; }
 @media (max-width: 760px) { .setup-layout { grid-template-columns: 1fr; } }
+
+.tug-screen { background: linear-gradient(180deg,#082f49,#0c4a6e); border-radius: 20px; padding: 14px; color: #fff; }
+.tug-scoreboard { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+.tug-score { font-size: 20px; font-weight: 900; padding: 8px 16px; border-radius: 999px; }
+.tug-score.blue { background: #2563eb; } .tug-score.red { background: #dc2626; }
+.tug-clock { font-size: 26px; font-weight: 900; background: #facc15; color: #713f12; padding: 6px 18px; border-radius: 999px; }
+.tug-arena { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 12px; align-items: stretch; }
+.tug-panel { background: #fff; color: #0f172a; border-radius: 16px; padding: 14px; position: relative; }
+.tug-panel.blue { border-top: 8px solid #2563eb; } .tug-panel.red { border-top: 8px solid #dc2626; }
+.tug-panel.frozen { opacity: .65; }
+.freeze-note { font-weight: 800; color: #0284c7; }
+.tug-question { font-size: 17px; min-height: 76px; margin-bottom: 10px; }
+.tug-answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tug-answers button { display: flex; gap: 8px; align-items: center; text-align: left; font-size: 16px; padding: 12px; border-radius: 12px; min-height: 56px; }
+.key-badge { background: #0f172a; color: #fff; font-weight: 900; border-radius: 8px; padding: 3px 8px; }
+.tug-center { display: flex; flex-direction: column; gap: 8px; }
+.tug-river { position: relative; flex: 1; min-height: 260px; border-radius: 16px; background: linear-gradient(180deg,#7dd3fc 0%,#38bdf8 45%,#0284c7 100%); overflow: hidden; box-shadow: inset 0 -30px 40px rgba(2,132,199,.55); }
+.tug-centerline { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 3px dashed rgba(255,255,255,.85); }
+.tug-rope-line { position: absolute; top: 46%; height: 6px; background: repeating-linear-gradient(90deg,#92400e 0 10px,#b45309 10px 20px); border-radius: 3px; transition: left .5s ease; }
+.tug-bow { position: absolute; top: 38%; font-size: 34px; transform: translateX(-50%); transition: left .5s ease; }
+.tug-boat { position: absolute; top: 52%; font-size: 54px; transition: left .5s ease; }
+.tug-boat.red-boat { transform: scaleX(-1); }
+.tug-pullers { position: absolute; top: 14%; font-size: 30px; }
+.blue-pullers { left: 6%; } .red-pullers { right: 6%; }
+.tug-diff, .tug-keys { text-align: center; font-weight: 800; margin: 0; }
+@media (max-width: 860px) { .tug-arena { grid-template-columns: 1fr 1fr; } .tug-center { grid-column: 1 / -1; order: -1; } .tug-river { min-height: 190px; } }

@@ -50,7 +50,7 @@ const [gameModeId, setGameModeId] = useState<string>('tug');
   const [noise, setNoise] = useState(0); const [timerStyle, setTimerStyle] = useState('⏰');
   const [customHtml, setCustomHtml] = useState(''); const [customRun, setCustomRun] = useState(false);
   const [wordFound, setWordFound] = useState<number[]>([]);
-  const [tugWin, setTugWin] = useState(3); const [tugTime, setTugTime] = useState(120); const [teamNames, setTeamNames] = useState<[string, string]>(['Đội Xanh', 'Đội Đỏ']);
+  const [tugScore, setTugScore] = useState<[number, number]>([0, 0]); const [tugWin, setTugWin] = useState(3); const [tugTime, setTugTime] = useState(120); const [teamNames, setTeamNames] = useState<[string, string]>(['Đội Xanh', 'Đội Đỏ']);
   const [bag, setBag] = useState(6); const [starScore, setStarScore] = useState<[number, number]>([0, 0]); const [starLock, setStarLock] = useState<[boolean, boolean]>([false, false]);
   const [puzzleOpen, setPuzzleOpen] = useState<boolean[]>([]); const [puzzleTile, setPuzzleTile] = useState(-1);
   const [trainPlaced, setTrainPlaced] = useState<number[]>([]); const [trainMsg, setTrainMsg] = useState('');
@@ -86,7 +86,7 @@ function playSound(kind: 'correct' | 'wrong' | 'win' | 'click') {
 
   async function startGame(modeId: string) {
     const mode = GAME_MODES.find((m) => m.id === modeId) ?? GAME_MODES[0];
-    setGameModeId(modeId); setLoading(true); setError(''); setGameDone(false); setGamePicked(null); setGameIdx(0); setGameScore(0); setGameStreak(0); setGameCorrect(0); setGameLives('lives' in mode ? mode.lives : 99); setGameTimeLeft(mode.seconds); setTugA(0); setTugB(0); setTugPull(0); setFreezeA(0); setFreezeB(0); setVsPush(0); setVsLock([false, false]); setVsScore([0, 0]); setMineRow(0); setMineHit([]); setZombiePos(0); setTurnPos([0, 0, 0, 0]); setTurnPlayer(0); setDice(0); setMatchSel(-1); setMatchDone([]); setMatchOrder([0, 1, 2, 3].sort(() => Math.random() - 0.5)); setFlashFlipped(false); setFlashKnown(0); setTiltSel(0); setPacedReveal(false); setTugTime(120); setBag(6); setStarScore([0, 0]); setStarLock([false, false]); setPuzzleOpen([]); setPuzzleTile(-1); setTrainPlaced([]); setTrainMsg(''); setTurnPhase('roll'); setFlyPicked([]); setCrossRow(-1); setCrossDone([]); setHeroPos([0, 4]); setHeroLetters(0); setHeroFight(-1);
+    setGameModeId(modeId); setLoading(true); setError(''); setGameDone(false); setGamePicked(null); setGameIdx(0); setGameScore(0); setGameStreak(0); setGameCorrect(0); setGameLives('lives' in mode ? mode.lives : 99); setGameTimeLeft(mode.seconds); setTugA(0); setTugB(0); setTugPull(0); setFreezeA(0); setFreezeB(0); setVsPush(0); setVsLock([false, false]); setVsScore([0, 0]); setMineRow(0); setMineHit([]); setZombiePos(0); setTurnPos([0, 0, 0, 0]); setTurnPlayer(0); setDice(0); setMatchSel(-1); setMatchDone([]); setMatchOrder([0, 1, 2, 3].sort(() => Math.random() - 0.5)); setFlashFlipped(false); setFlashKnown(0); setTiltSel(0); setPacedReveal(false); setTugTime(120); setTugScore([0, 0]); setBag(6); setStarScore([0, 0]); setStarLock([false, false]); setPuzzleOpen([]); setPuzzleTile(-1); setTrainPlaced([]); setTrainMsg(''); setTurnPhase('roll'); setFlyPicked([]); setCrossRow(-1); setCrossDone([]); setHeroPos([0, 4]); setHeroLetters(0); setHeroFight(-1);
     try {
       if (gameLang === 'en' && !hasEnglish) { setError('Toán tiếng Anh cần quyền truy cập hoặc đang dùng thử.'); return; }
       const table = gameLang === 'en' ? 'english_questions' : 'questions';
@@ -121,6 +121,7 @@ function finishGame(score: number, correct: number) {
       playSound('correct');
       const pull = tugPull + (team === 0 ? -1 : 1);
       setTugPull(pull);
+      setTugScore(team === 0 ? [tugScore[0] + 1, tugScore[1]] : [tugScore[0], tugScore[1] + 1]);
       setTugA(tugA + 1); setTugB(tugB + 1);
       if (Math.abs(pull) >= tugWin) { finishGame(100, tugA + tugB + 1); return; }
     } else {
@@ -381,13 +382,24 @@ useEffect(() => {
             {paperReveal && <p><MathText text={gameQs[gameIdx].explanation} /></p>}
             <div className="filters">{!paperReveal ? <button className="primary" onClick={() => { setPaperReveal(true); playSound('correct'); }}>Chốt đáp án</button> : <button className="primary" onClick={() => { setPaperReveal(false); setPaperVotes([0, 0, 0, 0]); nextGameQuestion(); }}>Câu tiếp theo</button>}<button onClick={() => window.print()}>In thẻ A/B/C/D</button></div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = gameQs[tugA]; const qb = gameQs[half + tugB]; return <section className="card">
-            <p><strong>🚣 Kéo Co Kiến Thức</strong> • Thời gian: {Math.floor(tugTime / 60)}:{String(tugTime % 60).padStart(2, '0')} • Chênh lệch: {Math.abs(tugPull)}/{tugWin} • {teamNames[0]} phím Q/W/A/S • {teamNames[1]} phím O/P/K/L</p>
-            <div className="filters"><input value={teamNames[0]} onChange={(e) => setTeamNames([e.target.value, teamNames[1]])} /><input value={teamNames[1]} onChange={(e) => setTeamNames([teamNames[0], e.target.value])} /><label>Hơn thắng ngay<select value={tugWin} onChange={(e) => setTugWin(Number(e.target.value))}><option value={3}>3 điểm</option><option value={5}>5 điểm</option><option value={8}>8 điểm</option></select></label></div>
-            <div className="tug-stage"><span>🔵 Xanh</span><div className="tug-track"><div className="tug-rope" style={{ left: `${50 + tugPull * 6}%` }}>🚣</div></div><span>Đỏ 🔴</span></div>
-            <div className="grid">
-              <section className="card tug-team blue"><h3>🔵 {teamNames[0]} {freezeA > 0 ? `❄️ Đóng băng ${freezeA}s` : ''}</h3>{qa ? <><MathText text={qa.content} /><div className="filters">{qa.options.map((op, i) => <button key={i} disabled={freezeA > 0} onClick={() => answerTug(0, i)}>{['Q', 'W', 'A', 'S'][i]}. <MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Xanh.</p>}</section>
-              <section className="card tug-team red"><h3>🔴 {teamNames[1]} {freezeB > 0 ? `❄️ Đóng băng ${freezeB}s` : ''}</h3>{qb ? <><MathText text={qb.content} /><div className="filters">{qb.options.map((op, i) => <button key={i} disabled={freezeB > 0} onClick={() => answerTug(1, i)}>{['O', 'P', 'K', 'L'][i]}. <MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Đỏ.</p>}</section>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = gameQs[tugA]; const qb = gameQs[half + tugB]; const marker = 50 + tugPull * (38 / Math.max(1, tugWin)); return <section className="tug-screen">
+            <div className="tug-scoreboard"><span className="tug-score blue">🔵 {teamNames[0]}: {tugScore[0]}</span><span className="tug-clock">⏱️ {Math.floor(tugTime / 60)}:{String(tugTime % 60).padStart(2, '0')}</span><span className="tug-score red">{teamNames[1]}: {tugScore[1]} 🔴</span></div>
+            <div className="tug-arena">
+              <section className={`tug-panel blue ${freezeA > 0 ? 'frozen' : ''}`}><h3>🔵 {teamNames[0]}</h3>{freezeA > 0 && <p className="freeze-note">❄️ Đóng băng {freezeA}s</p>}{qa ? <><div className="tug-question"><MathText text={qa.content} /></div><div className="tug-answers">{qa.options.map((op, i) => <button key={i} disabled={freezeA > 0} onClick={() => answerTug(0, i)}><span className="key-badge">{['Q', 'W', 'A', 'S'][i]}</span><MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Xanh.</p>}</section>
+              <div className="tug-center">
+                <div className="tug-river">
+                  <div className="tug-centerline" />
+                  <div className="tug-boat blue-boat" style={{ left: `${Math.max(2, marker - 34)}%` }}>🚣</div>
+                  <div className="tug-boat red-boat" style={{ left: `${Math.min(88, marker + 22)}%` }}>🚣</div>
+                  <div className="tug-rope-line" style={{ left: `${Math.max(2, marker - 30)}%`, width: '52%' }} />
+                  <div className="tug-bow" style={{ left: `${marker}%` }}>🎀</div>
+                  <div className="tug-pullers blue-pullers">🧑‍🤝‍🧑🧑‍🤝‍🧑</div>
+                  <div className="tug-pullers red-pullers">🧑‍🤝‍🧑🧑‍🤝‍🧑</div>
+                </div>
+                <p className="tug-diff">Chênh lệch: {Math.abs(tugPull)}/{tugWin} • Hơn {tugWin} điểm thắng ngay</p>
+                <p className="tug-keys">{teamNames[0]}: Q W A S • {teamNames[1]}: O P K L</p>
+              </div>
+              <section className={`tug-panel red ${freezeB > 0 ? 'frozen' : ''}`}><h3>🔴 {teamNames[1]}</h3>{freezeB > 0 && <p className="freeze-note">❄️ Đóng băng {freezeB}s</p>}{qb ? <><div className="tug-question"><MathText text={qb.content} /></div><div className="tug-answers">{qb.options.map((op, i) => <button key={i} disabled={freezeB > 0} onClick={() => answerTug(1, i)}><span className="key-badge">{['O', 'P', 'K', 'L'][i]}</span><MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Đỏ.</p>}</section>
             </div>
           </section>; })()}
           {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'versus' && gameQs[gameIdx] && <section className="card">
