@@ -466,3 +466,9 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .journey { display: flex; flex-wrap: wrap; gap: 8px; }
 .journey span { background: #e2e8f0; padding: 8px 12px; border-radius: 999px; }
 .journey-done { background: #bbf7d0 !important; }
+
+.mine-zones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.mine-zone { min-height: 110px; background: linear-gradient(#86efac,#4ade80) !important; font-size: 17px; }
+.mine-zone span { display: block; font-size: 30px; font-weight: 900; }
+.hero-grid { display: grid; grid-template-columns: repeat(5, 44px); gap: 4px; justify-content: center; font-size: 28px; }
+.hero-grid span { background: #fef3c7; border-radius: 8px; min-height: 44px; display: grid; place-items: center; }
