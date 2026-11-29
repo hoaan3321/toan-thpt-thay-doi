@@ -893,6 +893,11 @@ export default function App() {
       if (!isAdmin) p.set('user_id', `eq.${session.user.id}`);
       const rows = await supabaseGet<PaymentRequest[]>('payment_requests', p, true);
       setPaymentRequests(rows);
+      const paidNow = rows.filter((r) => r.user_id === session.user?.id && (r.status === 'paid' || r.status === 'approved'));
+      if (paidNow.length) {
+        await loadProfile();
+        setPaymentMsg('Thanh toán thành công — full tính năng đã tự động mở cho tài khoản của bạn.');
+      }
       const tp = new URLSearchParams({ select: '*', order: 'created_at.desc', limit: '100' });
       if (!isAdmin) tp.set('user_id', `eq.${session.user.id}`);
       setPaymentTransactions(await supabaseGet<PaymentTransaction[]>('payment_transactions', tp, true).catch(() => []));
@@ -3023,7 +3028,7 @@ function baseChapter(chapter: string): string {
         <main>
           <section className="card">
             <h2>Thanh toán / Gia hạn gói</h2>
-            <p className="muted">Tài khoản mới được dùng thử 3 ngày full tính năng. Hết hạn, bạn chọn gói gia hạn để tiếp tục dùng full tính năng. Sau khi đăng nhập và tạo giao dịch, app tự kiểm tra thanh toán mỗi 10 giây; khi thanh toán hoàn thành, hệ thống tự gia hạn và ghi sổ giao dịch.</p>
+            <p className="muted">Tài khoản mới được dùng thử 3 ngày full tính năng. Hết hạn, bạn chọn gói gia hạn để tiếp tục dùng full tính năng. Sau khi đăng nhập và tạo giao dịch, app tự kiểm tra thanh toán mỗi 10 giây; khi thanh toán hoàn thành, full tính năng tự động mở ngay và hệ thống ghi sổ giao dịch.</p>
             {session ? <p><strong>{session.user?.email}</strong> · {isAdmin ? 'Quản trị toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Đang dùng full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản đang giới hạn'}</p> : <p className="notice">Bạn đăng nhập hoặc tạo tài khoản trước, sau đó chọn gói gia hạn tại đây.</p>}
             <div className="grid">
               {PAYMENT_PACKAGES.map((pack) => (
@@ -3031,11 +3036,12 @@ function baseChapter(chapter: string): string {
                   <h3>{pack.label}</h3>
                   <p className="big">{pack.amount.toLocaleString('vi-VN')}đ</p>
                   <p className="muted">{pack.desc}</p>
+                  <p className="meta">≈ {Math.round(pack.amount / pack.days).toLocaleString('vi-VN')}đ/ngày{pack.days > 7 ? ` · Tiết kiệm ${(49000 / 7 * pack.days - pack.amount).toLocaleString('vi-VN')}đ so với mua bằng gói tuần` : ''}</p>
                   <button className={paymentPackage === pack.days ? 'primary' : ''} onClick={() => setPaymentPackage(pack.days)}>{paymentPackage === pack.days ? 'Đang chọn' : 'Chọn gói này'}</button>
                 </article>
               ))}
             </div>
-            {session && <div className="filters"><button className="primary" onClick={() => void createPaymentRequest()}>Tạo giao dịch gia hạn {paymentPackage} ngày</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button><span className="muted">Sau khi tạo giao dịch, quét QR bên dưới để chuyển đúng số tiền và đúng mã giao dịch. App tự kiểm tra mỗi 10 giây và tự gia hạn khi thanh toán hoàn thành.</span></div>}
+            {session && <div className="filters"><button className="primary" onClick={() => void createPaymentRequest()}>Tạo giao dịch gia hạn {paymentPackage} ngày</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button><span className="muted">Sau khi tạo giao dịch, quét QR bên dưới để chuyển đúng số tiền và đúng mã giao dịch. App tự kiểm tra mỗi 10 giây; thanh toán hoàn thành là full tính năng mở ngay.</span></div>}
             {session && (() => { const own = isAdmin ? paymentRequests : paymentRequests.filter((r) => r.user_id === session.user?.id); const paidTotal = own.filter((r) => r.status === 'paid' || r.status === 'approved').reduce((sum, r) => sum + Number(r.amount || 0), 0); const pending = own.filter((r) => r.status === 'pending').length; const daysLeft = profile ? Math.max(0, Math.ceil((new Date(profile.trial_ends_at).getTime() - Date.now()) / 86400000)) : 0; return <div className="grid"><section className="card"><h3>Số dư đã thanh toán</h3><p className="big">{paidTotal.toLocaleString('vi-VN')}đ</p></section><section className="card"><h3>Thời hạn còn lại</h3><p className="big">{isAdmin || profile?.full_access ? 'Full' : `${daysLeft} ngày`}</p></section><section className="card"><h3>Giao dịch chờ hoàn thành</h3><p className="big">{pending}</p><p className="muted">Kiểm tra lần cuối: {paymentLastCheck || '—'}</p></section></div>; })()}
             {session && (() => { const ownPending = paymentRequests.find((r) => r.user_id === session.user?.id && r.status === 'pending'); if (!ownPending) return null; const code = ownPending.transfer_code || ownPending.note; const qrUrl = paymentQrUrl(paymentSettings, ownPending); const maskedAccount = paymentSettings?.account_number ? `••••${paymentSettings.account_number.slice(-4)}` : ''; return <section className="card payment-qr"><h3>Quét QR để thanh toán</h3>{qrUrl ? <><img src={qrUrl} alt={`QR thanh toán ${code}`} /><p><strong>{ownPending.amount.toLocaleString('vi-VN')}đ</strong> · Gói {ownPending.package_days} ngày</p><p className="meta">{paymentSettings?.bank_id} · {maskedAccount}{paymentSettings?.account_name ? ` · ${paymentSettings.account_name}` : ''}</p><p>Nội dung chuyển khoản: <span className="payment-code">{code}</span></p><div className="filters"><button onClick={() => void navigator.clipboard?.writeText(code)}>Sao chép mã</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button></div></> : <p className="notice">QR chưa sẵn sàng vì quản trị chưa nhập tài khoản nhận tiền. Giao dịch vẫn chờ với mã <span className="payment-code">{code}</span>.</p>}</section>; })()}
             {isAdmin && <section className="card"><h3>Cấu hình QR nhận tiền</h3><div className="filters"><label>Mã ngân hàng<input value={paymentBankId} onChange={(e) => setPaymentBankId(e.target.value)} placeholder="TPB" /></label><label>Số tài khoản nhận tiền<input value={paymentAccountNumber} onChange={(e) => setPaymentAccountNumber(e.target.value)} placeholder="Nhập số tài khoản TPBank" inputMode="numeric" /></label><label>Tên chủ tài khoản<input value={paymentAccountName} onChange={(e) => setPaymentAccountName(e.target.value)} placeholder="Y DOI BOL" /></label><button className="primary" onClick={() => void savePaymentSettings()}>Lưu cấu hình QR</button></div>{paymentSettingsMsg && <p className="notice">{paymentSettingsMsg}</p>}</section>}
