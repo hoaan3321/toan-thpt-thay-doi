@@ -705,7 +705,7 @@ export default function App() {
   const [recoveryToken, setRecoveryToken] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [userSearch, setUserSearch] = useState('');
+  const [userSearch, setUserSearch] = useState(''); const [grantDays, setGrantDays] = useState<Record<string, string>>({}); const [adminUserMsg, setAdminUserMsg] = useState('');
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   const [paymentPackage, setPaymentPackage] = useState(30);
   const [paymentMsg, setPaymentMsg] = useState('');
@@ -862,7 +862,18 @@ export default function App() {
       await supabaseUpdate('profiles', eqParams({ user_id: userId }), patch, true);
       await loadProfiles();
       if (userId === session?.user?.id) await loadProfile();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+      return true;
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; }
+  }
+
+  async function extendFullDays(pr: Profile, days: number) {
+    const cleanDays = Math.floor(days);
+    if (!Number.isFinite(cleanDays) || cleanDays < 1 || cleanDays > 365) { setAdminUserMsg('Số ngày cấp full phải từ 1 đến 365 ngày.'); return; }
+    const currentEnd = new Date(pr.trial_ends_at).getTime();
+    const base = Math.max(Date.now(), Number.isFinite(currentEnd) ? currentEnd : 0);
+    const newEnd = new Date(base + cleanDays * 86400000);
+    const ok = await updateProfile(pr.user_id, { trial_ends_at: newEnd.toISOString() });
+    if (ok) setAdminUserMsg(`Đã cấp/gia hạn full tính năng ${cleanDays} ngày cho ${pr.email}. Hạn mới: ${newEnd.toLocaleString('vi-VN')}.`);
   }
 
   async function requestEnglish() {
@@ -3154,6 +3165,8 @@ function baseChapter(chapter: string): string {
           {!isAdmin ? <section className="card"><h2>Quản lý người dùng</h2><p>Chỉ quản trị mới vào được mục này.</p></section> : (<>
           <section className="card"><h2>Quản lý người dùng</h2>
             <p>Tổng {profiles.length} tài khoản · Đang dùng thử {profiles.filter((pr) => new Date(pr.trial_ends_at).getTime() > Date.now() && !pr.full_access).length} · Full {profiles.filter((pr) => pr.full_access || pr.role === 'admin').length} · Yêu cầu tiếng Anh {profiles.filter((pr) => pr.english_requested).length}</p>
+            <p className="muted">Cấp full theo ngày sẽ cộng vào hạn còn lại nếu tài khoản vẫn đang dùng thử; nếu đã hết hạn thì tính từ hôm nay.</p>
+            {adminUserMsg && <p className="notice">{adminUserMsg}</p>}
             <div className="filters">
               <label>Tìm email<input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Nhập email…" /></label>
               <label>Lọc<select value={userFilter} onChange={(e) => setUserFilter(e.target.value as typeof userFilter)}><option value="all">Tất cả</option><option value="student">Học sinh</option><option value="teacher">Giáo viên</option><option value="trial">Đang dùng thử</option><option value="full">Full</option><option value="english">Có tiếng Anh</option><option value="requested">Đang yêu cầu tiếng Anh</option><option value="limited">Giới hạn</option></select></label>
@@ -3175,16 +3188,20 @@ function baseChapter(chapter: string): string {
             return true;
           }).map((pr) => {
             const trial = new Date(pr.trial_ends_at).getTime() > Date.now();
+            const daysLeft = Math.max(0, Math.ceil((new Date(pr.trial_ends_at).getTime() - Date.now()) / 86400000));
             return (
             <section className="card" key={pr.user_id}>
               <p><strong>{pr.email}</strong> · {pr.role === 'admin' ? 'Quản trị' : pr.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}</p>
-              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng' : trial ? `Dùng thử đến ${new Date(pr.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'}</p>
+              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full dùng thử còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'}</p>
               {pr.role !== 'admin' && <div className="filters">
-                <button onClick={() => void updateProfile(pr.user_id, { full_access: !pr.full_access })}>{pr.full_access ? 'Thu hồi full' : 'Cấp full'}</button>
+                <button onClick={() => void updateProfile(pr.user_id, { full_access: !pr.full_access })}>{pr.full_access ? 'Thu hồi full vĩnh viễn' : 'Cấp full vĩnh viễn'}</button>
                 <button onClick={() => void updateProfile(pr.user_id, { english_access: !pr.english_access, english_requested: false })}>{pr.english_access ? 'Thu hồi tiếng Anh' : 'Cấp tiếng Anh'}</button>
                 <button onClick={() => void updateProfile(pr.user_id, { role: pr.role === 'teacher' ? 'student' : 'teacher' })}>Đổi vai trò</button>
-                <button onClick={() => void updateProfile(pr.user_id, { trial_ends_at: new Date(Date.now() + 7 * 86400000).toISOString() })}>Gia hạn 7 ngày</button>
-                <button onClick={() => void updateProfile(pr.user_id, { trial_ends_at: new Date(Date.now() + 30 * 86400000).toISOString() })}>Gia hạn 30 ngày</button>
+                <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, 3)}>Cấp full 3 ngày</button>
+                <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, 7)}>Gia hạn +7 ngày</button>
+                <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, 30)}>Gia hạn +30 ngày</button>
+                <label>Số ngày<input type="number" min={1} max={365} value={grantDays[pr.user_id] ?? '3'} disabled={pr.full_access} onChange={(e) => setGrantDays({ ...grantDays, [pr.user_id]: e.target.value })} /></label>
+                <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, Number(grantDays[pr.user_id] ?? 3))}>Cấp theo số ngày</button>
                 <button onClick={() => void updateProfile(pr.user_id, { full_access: false, english_access: false, trial_ends_at: new Date(Date.now() - 1000).toISOString() })}>Khóa tài khoản</button>
               </div>}
             </section>);
