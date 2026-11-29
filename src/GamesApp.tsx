@@ -50,12 +50,12 @@ const [gameModeId, setGameModeId] = useState<string>('tug');
   const [noise, setNoise] = useState(0); const [timerStyle, setTimerStyle] = useState('⏰');
   const [customHtml, setCustomHtml] = useState(''); const [customRun, setCustomRun] = useState(false);
   const [wordFound, setWordFound] = useState<number[]>([]);
-  const [tugScore, setTugScore] = useState<[number, number]>([0, 0]); const [tugWin, setTugWin] = useState(3); const [tugTime, setTugTime] = useState(120); const [teamNames, setTeamNames] = useState<[string, string]>(['Đội Xanh', 'Đội Đỏ']);
+  const [tugScore, setTugScore] = useState<[number, number]>([0, 0]); const [tugStarted, setTugStarted] = useState(false); const [tugArrow, setTugArrow] = useState(-1); const [tugWin, setTugWin] = useState(3); const [tugTime, setTugTime] = useState(120); const [teamNames, setTeamNames] = useState<[string, string]>(['Đội Xanh', 'Đội Đỏ']);
   const [bag, setBag] = useState(6); const [starScore, setStarScore] = useState<[number, number]>([0, 0]); const [starLock, setStarLock] = useState<[boolean, boolean]>([false, false]);
   const [puzzleOpen, setPuzzleOpen] = useState<boolean[]>([]); const [puzzleTile, setPuzzleTile] = useState(-1);
   const [trainPlaced, setTrainPlaced] = useState<number[]>([]); const [trainMsg, setTrainMsg] = useState('');
   const [turnPhase, setTurnPhase] = useState<'roll' | 'answer'>('roll');
-  const [flyPicked, setFlyPicked] = useState<string[]>([]);
+  const [flyPicked, setFlyPicked] = useState<string[]>([]); const [tiltRight, setTiltRight] = useState(0); const [tiltWrong, setTiltWrong] = useState(0); const [tiltFb, setTiltFb] = useState<'' | 'ok' | 'bad'>(''); const [mineBoom, setMineBoom] = useState(-1); const [mineSoldier, setMineSoldier] = useState(-1); const [puzzleWrong, setPuzzleWrong] = useState(-1); const [matchChecked, setMatchChecked] = useState(false); const [heroHp, setHeroHp] = useState(100); const [wheelDeg, setWheelDeg] = useState(0);
   const [crossRow, setCrossRow] = useState(-1); const [crossDone, setCrossDone] = useState<number[]>([]);
   const [heroPos, setHeroPos] = useState<[number, number]>([0, 4]); const [heroLetters, setHeroLetters] = useState(0); const [heroFight, setHeroFight] = useState(-1);
   const [timerCustom, setTimerCustom] = useState('');
@@ -86,7 +86,7 @@ function playSound(kind: 'correct' | 'wrong' | 'win' | 'click') {
 
   async function startGame(modeId: string) {
     const mode = GAME_MODES.find((m) => m.id === modeId) ?? GAME_MODES[0];
-    setGameModeId(modeId); setLoading(true); setError(''); setGameDone(false); setGamePicked(null); setGameIdx(0); setGameScore(0); setGameStreak(0); setGameCorrect(0); setGameLives('lives' in mode ? mode.lives : 99); setGameTimeLeft(mode.seconds); setTugA(0); setTugB(0); setTugPull(0); setFreezeA(0); setFreezeB(0); setVsPush(0); setVsLock([false, false]); setVsScore([0, 0]); setMineRow(0); setMineHit([]); setZombiePos(0); setTurnPos([0, 0, 0, 0]); setTurnPlayer(0); setDice(0); setMatchSel(-1); setMatchDone([]); setMatchOrder([0, 1, 2, 3].sort(() => Math.random() - 0.5)); setFlashFlipped(false); setFlashKnown(0); setTiltSel(0); setPacedReveal(false); setTugTime(120); setTugScore([0, 0]); setBag(6); setStarScore([0, 0]); setStarLock([false, false]); setPuzzleOpen([]); setPuzzleTile(-1); setTrainPlaced([]); setTrainMsg(''); setTurnPhase('roll'); setFlyPicked([]); setCrossRow(-1); setCrossDone([]); setHeroPos([0, 4]); setHeroLetters(0); setHeroFight(-1);
+    setGameModeId(modeId); setLoading(true); setError(''); setGameDone(false); setGamePicked(null); setGameIdx(0); setGameScore(0); setGameStreak(0); setGameCorrect(0); setGameLives('lives' in mode ? mode.lives : 99); setGameTimeLeft(mode.seconds); setTugA(0); setTugB(0); setTugPull(0); setFreezeA(0); setFreezeB(0); setVsPush(0); setVsLock([false, false]); setVsScore([0, 0]); setMineRow(0); setMineHit([]); setZombiePos(0); setTurnPos([0, 0, 0, 0]); setTurnPlayer(0); setDice(0); setMatchSel(-1); setMatchDone([]); setMatchOrder([0, 1, 2, 3].sort(() => Math.random() - 0.5)); setFlashFlipped(false); setFlashKnown(0); setTiltSel(0); setPacedReveal(false); setTugTime(120); setTugScore([0, 0]); setTugStarted(false); setTugArrow(-1); setBag(6); setStarScore([0, 0]); setStarLock([false, false]); setPuzzleOpen([]); setPuzzleTile(-1); setTrainPlaced([]); setTrainMsg(''); setTurnPhase('roll'); setFlyPicked([]); setTiltRight(0); setTiltWrong(0); setTiltFb(''); setMineBoom(-1); setMineSoldier(-1); setPuzzleWrong(-1); setMatchChecked(false); setHeroHp(100); setCrossRow(-1); setCrossDone([]); setHeroPos([0, 4]); setHeroLetters(0); setHeroFight(-1);
     try {
       if (gameLang === 'en' && !hasEnglish) { setError('Toán tiếng Anh cần quyền truy cập hoặc đang dùng thử.'); return; }
       const table = gameLang === 'en' ? 'english_questions' : 'questions';
@@ -122,7 +122,8 @@ function finishGame(score: number, correct: number) {
       const pull = tugPull + (team === 0 ? -1 : 1);
       setTugPull(pull);
       setTugScore(team === 0 ? [tugScore[0] + 1, tugScore[1]] : [tugScore[0], tugScore[1] + 1]);
-      setTugA(tugA + 1); setTugB(tugB + 1);
+      setTugArrow(team); setTimeout(() => setTugArrow(-1), 900);
+      if (team === 0) setTugA(tugA + 1); else setTugB(tugB + 1);
       if (Math.abs(pull) >= tugWin) { finishGame(100, tugA + tugB + 1); return; }
     } else {
       playSound('wrong');
@@ -150,15 +151,16 @@ function finishGame(score: number, correct: number) {
   }
   function answerMine(i: number) {
     if (gameDone || !gameQs[gameIdx]) return;
+    const zoneIdx = [gameQs[gameIdx].correctIndex, ...gameQs[gameIdx].options.map((_, x) => x).filter((x) => x !== gameQs[gameIdx].correctIndex).slice(0, 2)].indexOf(i);
+    setMineSoldier(zoneIdx);
     if (i === gameQs[gameIdx].correctIndex) {
       playSound('correct');
-      const row = mineRow + 1; setMineRow(row); setGameCorrect(gameCorrect + 1); setGameScore(gameScore + 100);
-      if (row >= 5 || gameIdx + 1 >= gameQs.length) { finishGame(gameScore + 100, gameCorrect + 1); return; }
-      setGameIdx(gameIdx + 1);
+      const row = mineRow + 1; setMineRow(row); setGameCorrect(gameCorrect + 1); setGameScore(gameScore + 17);
+      setTimeout(() => { setMineSoldier(-1); if (gameIdx + 1 >= gameQs.length) finishGame(gameScore + 17, gameCorrect + 1); else setGameIdx(gameIdx + 1); }, 700);
     } else {
-      playSound('wrong'); setMineHit([...mineHit, mineRow * 4 + i]);
+      playSound('wrong'); setMineBoom(zoneIdx);
       const lives = gameLives - 1; setGameLives(lives);
-      if (lives <= 0) finishGame(gameScore, gameCorrect);
+      setTimeout(() => { setMineBoom(-1); setMineSoldier(-1); if (lives <= 0 || gameIdx + 1 >= gameQs.length) finishGame(gameScore, gameCorrect); else setGameIdx(gameIdx + 1); }, 800);
     }
   }
   function answerZombie(i: number) {
@@ -210,6 +212,13 @@ function finishGame(score: number, correct: number) {
     if (gameIdx + 1 >= Math.min(10, gameQs.length)) finishGame(k * 100, k); else setGameIdx(gameIdx + 1);
   }
 
+  function answerTilt(i: number) {
+    if (tiltFb || !gameQs[gameIdx]) return;
+    const ok = i === gameQs[gameIdx].correctIndex;
+    setTiltFb(ok ? 'ok' : 'bad');
+    if (ok) { playSound('correct'); setTiltRight(tiltRight + 1); setGameScore(gameScore + Math.round(100 / gameQs.length)); setGameCorrect(gameCorrect + 1); } else { playSound('wrong'); setTiltWrong(tiltWrong + 1); }
+    setTimeout(() => { setTiltFb(''); if (gameIdx + 1 >= gameQs.length) finishGame(gameScore + (ok ? Math.round(100 / gameQs.length) : 0), gameCorrect + (ok ? 1 : 0)); else setGameIdx(gameIdx + 1); }, 3000);
+  }
   function answerGame(i: number) {
     if (gamePicked !== null || gameDone || !gameQs[gameIdx]) return;
     const mode = GAME_MODES.find((m) => m.id === gameModeId) ?? GAME_MODES[0];
@@ -248,10 +257,10 @@ function finishGame(score: number, correct: number) {
   }
 
   useEffect(() => {
-    if (gameModeId !== 'tug' || gameDone || !gameQs.length) return;
+    if (gameModeId !== 'tug' || gameDone || !gameQs.length || !tugStarted) return;
     const t = setInterval(() => { setFreezeA((v) => Math.max(0, v - 1)); setFreezeB((v) => Math.max(0, v - 1)); setTugTime((v) => { if (v <= 1) { setTimeout(() => finishGame(Math.abs(tugPull) * 10, tugA + tugB), 0); return 0; } return v - 1; }); }, 1000);
     return () => clearInterval(t);
-  }, [gameModeId, gameDone]);
+  }, [gameModeId, gameDone, tugStarted]);
 
   useEffect(() => {
     if (gameModeId !== 'zombie' || gameDone || !gameQs.length) return;
@@ -337,9 +346,9 @@ useEffect(() => {
               <h3>🎡 Gọi tên ngẫu nhiên</h3>
               <div className="filters">{[['wheel', 'Vòng quay'], ['duck', 'Đua vịt'], ['marble', 'Đua bi'], ['catch', 'Bắt vịt 3D'], ['ferry', 'Người lái đò'], ['lens', 'Ống kính may mắn'], ['pair', 'Ghép cặp']].map(([v, l]) => <button key={v} className={nameStyle === v ? 'primary' : ''} onClick={() => setNameStyle(v)}>{l}</button>)}</div>
               <textarea value={nameList} onChange={(e) => setNameList(e.target.value)} placeholder="Nhập danh sách học sinh, mỗi tên một dòng" rows={4} style={{ width: '100%' }} />
-              <div className="filters"><button className="primary" onClick={() => { const names = nameList.split(/\n|,/).map((x) => x.trim()).filter(Boolean); const pool = names; if (pool.length) { playSound('click'); const pick = pool[Math.floor(Math.random() * pool.length)]; setPickedName(nameStyle === 'pair' ? `${pick} + ${pool[Math.floor(Math.random() * pool.length)]}` : pick); setRacePos(pool.map(() => Math.floor(Math.random() * 80) + 10)); } }}>Bắt đầu</button>{pickedName && <strong>🎉 {pickedName}</strong>}</div>
+              <div className="filters"><button className="primary" onClick={() => { const names = nameList.split(/\n|,/).map((x) => x.trim()).filter(Boolean); const pool = names; if (pool.length) { playSound('click'); const pick = pool[Math.floor(Math.random() * pool.length)]; setPickedName(nameStyle === 'pair' ? `${pick} + ${pool[Math.floor(Math.random() * pool.length)]}` : pick); setRacePos(pool.map(() => Math.floor(Math.random() * 80) + 10)); setWheelDeg(wheelDeg + 720 + Math.floor(Math.random() * 360)); } }}>Bắt đầu</button>{pickedName && <strong>🎉 {pickedName}</strong>}</div>
               {(nameStyle === 'duck' || nameStyle === 'marble') && racePos.length > 0 && <div>{nameList.split(/\n|,/).map((x) => x.trim()).filter(Boolean).slice(0, 8).map((n, i) => <div key={i} className="turn-lane"><span>{nameStyle === 'duck' ? '🦆' : '🔵'} {n}</span><div className="tug-track"><div className="tug-rope" style={{ left: `${racePos[i] ?? 10}%` }}>{nameStyle === 'duck' ? '🦆' : '🔵'}</div></div></div>)}</div>}
-              {nameStyle === 'wheel' && <div style={{ fontSize: 54 }} className="game-spin">🎡</div>}
+              {nameStyle === 'wheel' && <div className="name-wheel" style={{ transform: `rotate(${wheelDeg}deg)` }}><span>🎡</span></div>}
               {nameStyle === 'catch' && <div style={{ fontSize: 44 }}>🦆 🦆 🦆</div>}
               {nameStyle === 'ferry' && <div style={{ fontSize: 44 }}>🛶 🌊</div>}
               {nameStyle === 'lens' && <div style={{ fontSize: 44 }}>🔍 ✨</div>}
@@ -363,132 +372,151 @@ useEffect(() => {
             {view === 'setup' && toolId === 'journey' && <section className="card"><h3>🗺️ Hành trình học tập</h3><div className="journey">{['Chặng 1', 'Chặng 2', 'Chặng 3', 'Chặng 4', 'Đích'].map((st, i) => <span key={st} className={i <= Math.floor(gameCorrect / 3) ? 'journey-done' : ''}>{i <= Math.floor(gameCorrect / 3) ? '✅' : '⭐'} {st}</span>)}</div><p className="muted">Trả lời đúng trong các trò chơi để tiến chặng.</p></section>}
           </div>
 
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'abc' && gameQs[gameIdx] && <section className="card">
-            <p><strong>🤸 Thể Dục ABC</strong> • Câu {gameIdx + 1}/{gameQs.length} • Điểm: {gameScore} • Làm động tác tương ứng đáp án rồi bấm chọn</p>
-            <MathText text={gameQs[gameIdx].content} />
-            <div className="grid">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={gamePicked !== null} className={gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'primary' : ''} onClick={() => answerGame(i)}><span style={{ fontSize: 34 }}>{['🙆', '🤸', '🏃', '🧎'][i % 4]}</span><br />{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'abc' && gameQs[gameIdx] && <section className="abc-screen"><div className="abc-phone">
+            <div className="abc-top"><span>Câu {gameIdx + 1}/{gameQs.length}</span><span>🔊</span></div>
+            <div className="abc-question"><MathText text={gameQs[gameIdx].content} /></div>
+            <div className="abc-answers">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={gamePicked !== null} className={gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'correct' : ''} onClick={() => answerGame(i)}><span className="abc-pose">{['💪', '🙋', '🤸', '🧍'][i % 4]}</span><span><MathText text={op} /><small>{['Gồng tay trái', 'Giơ tay trái', 'Dang ngang (chữ T)', 'Đứng thẳng'][i % 4]}</small></span></button>)}</div>
+            <p className="abc-hint">Làm đúng động tác và giữ 1,5 giây — hoặc bấm chọn đáp án</p>
             {gamePicked !== null && <p>{gamePicked === gameQs[gameIdx].correctIndex ? '🎉 Đúng rồi!' : '😢 Chưa đúng.'} <MathText text={gameQs[gameIdx].explanation} /></p>}
-          </section>}
+          </div></section>}
           {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'paper' && gameQs[gameIdx] && <section className="card paced-present">
             <p><strong>🃏 Chế Độ Giấy</strong> • Câu {gameIdx + 1}/{gameQs.length} • Học sinh giơ thẻ giấy A/B/C/D</p>
             <div className="paced-question"><MathText text={gameQs[gameIdx].content} /></div>
             <div className="grid">{gameQs[gameIdx].options.map((op, i) => <div key={i} className={`paced-option ${paperReveal && i === gameQs[gameIdx].correctIndex ? 'correct' : ''}`}><span style={{ fontSize: 40, fontWeight: 900 }}>{String.fromCharCode(65 + i)}</span><br /><MathText text={op} /><br /><button onClick={() => setPaperVotes(paperVotes.map((v, vi) => vi === i ? v + 1 : v))}>+1 thẻ</button> <strong>{paperVotes[i]}</strong></div>)}</div>
             {paperReveal && <p><MathText text={gameQs[gameIdx].explanation} /></p>}
-            <div className="filters">{!paperReveal ? <button className="primary" onClick={() => { setPaperReveal(true); playSound('correct'); }}>Chốt đáp án</button> : <button className="primary" onClick={() => { setPaperReveal(false); setPaperVotes([0, 0, 0, 0]); nextGameQuestion(); }}>Câu tiếp theo</button>}<button onClick={() => window.print()}>In thẻ A/B/C/D</button></div>
+            <div className="filters">{!paperReveal ? <button className="primary" onClick={() => { setPaperReveal(true); playSound('correct'); }}>Chốt đáp án</button> : <button className="primary" onClick={() => { setPaperReveal(false); setPaperVotes([0, 0, 0, 0]); nextGameQuestion(); }}>Câu tiếp theo</button>}<button onClick={() => window.print()}>In thẻ A/B/C/D</button></div><div className="paper-cards">{Array.from({ length: 20 }).map((_, i) => <span key={i} className="paper-card"><i>A</i><b>{i + 1}</b><i>B</i><i>C</i><i>D</i></span>)}</div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = gameQs[tugA]; const qb = gameQs[half + tugB]; const marker = 50 + tugPull * (38 / Math.max(1, tugWin)); return <section className="tug-screen">
-            <div className="tug-scoreboard"><span className="tug-score blue">🔵 {teamNames[0]}: {tugScore[0]}</span><span className="tug-clock">⏱️ {Math.floor(tugTime / 60)}:{String(tugTime % 60).padStart(2, '0')}</span><span className="tug-score red">{teamNames[1]}: {tugScore[1]} 🔴</span></div>
-            <div className="tug-arena">
-              <section className={`tug-panel blue ${freezeA > 0 ? 'frozen' : ''}`}><h3>🔵 {teamNames[0]}</h3>{freezeA > 0 && <p className="freeze-note">❄️ Đóng băng {freezeA}s</p>}{qa ? <><div className="tug-question"><MathText text={qa.content} /></div><div className="tug-answers">{qa.options.map((op, i) => <button key={i} disabled={freezeA > 0} onClick={() => answerTug(0, i)}><span className="key-badge">{String.fromCharCode(65 + i)}</span><MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Xanh.</p>}</section>
-              <div className="tug-center">
-                <div className="tug-river">
-                  <div className="tug-centerline" />
-                  <div className="tug-boat blue-boat" style={{ left: `${Math.max(2, marker - 34)}%` }}>🚣</div>
-                  <div className="tug-boat red-boat" style={{ left: `${Math.min(88, marker + 22)}%` }}>🚣</div>
-                  <div className="tug-rope-line" style={{ left: `${Math.max(2, marker - 30)}%`, width: '52%' }} />
-                  <div className="tug-bow" style={{ left: `${marker}%` }}>🎀</div>
-                  <div className="tug-pullers blue-pullers">🧑‍🤝‍🧑🧑‍🤝‍🧑</div>
-                  <div className="tug-pullers red-pullers">🧑‍🤝‍🧑🧑‍🤝‍🧑</div>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = gameQs[tugA]; const qb = gameQs[half + tugB]; const marker = 50 + tugPull * (36 / Math.max(1, tugWin)); const teamPanel = (team: 0 | 1, q: typeof qa, freeze: number) => <section className={`tug2-panel ${team === 0 ? 'blue' : 'red'}`}>
+              <div className="tug2-question">{q ? <MathText text={q.content} /> : 'Hết câu hỏi'}</div>
+              <div className="tug2-answers">{q?.options.map((op, i) => <button key={i} disabled={freeze > 0 || !tugStarted} onClick={() => answerTug(team, i)}><span className="tug2-badge">{String.fromCharCode(65 + i)}</span><MathText text={op} /></button>)}</div>
+              {freeze > 0 && <div className="tug2-freeze"><strong>Đóng Băng!</strong><span>{freeze}</span><small>Phạt trả lời sai</small></div>}
+            </section>; return <section className="tug2-screen">
+            <div className="tug2-top"><span className="tug2-title">Kéo Co Kiến Thức - Bản Chạy Thử</span><span className="tug2-pill blue"><i />{teamNames[0]} <b>{tugScore[0]}</b></span><span className="tug2-clock">⏰ {Math.floor(tugTime / 60)}:{String(tugTime % 60).padStart(2, '0')}</span><span className="tug2-pill red"><b>{tugScore[1]}</b> {teamNames[1]}<i /></span></div>
+            <div className="tug2-arena">
+              {teamPanel(0, qa, freezeA)}
+              <div className="tug2-center">
+                <div className="tug2-line" />
+                <div className="tug2-group" style={{ left: `${marker}%` }}>
+                  <span className="tug2-kids blue-kids">🧒🧒🧒</span>
+                  <span className="tug2-rope" />
+                  <span className="tug2-bow">🎀</span>
+                  <span className="tug2-kids red-kids">🧒🧒🧒</span>
                 </div>
-                <p className="tug-diff">Chênh lệch: {Math.abs(tugPull)}/{tugWin} • Hơn {tugWin} điểm thắng ngay</p>
-                <p className="tug-keys">Hai đội bấm chọn đáp án A, B, C, D trên màn hình</p>
+                {tugArrow === 0 && <div className="tug2-arrow left">⬅️</div>}
+                {tugArrow === 1 && <div className="tug2-arrow right">➡️</div>}
               </div>
-              <section className={`tug-panel red ${freezeB > 0 ? 'frozen' : ''}`}><h3>🔴 {teamNames[1]}</h3>{freezeB > 0 && <p className="freeze-note">❄️ Đóng băng {freezeB}s</p>}{qb ? <><div className="tug-question"><MathText text={qb.content} /></div><div className="tug-answers">{qb.options.map((op, i) => <button key={i} disabled={freezeB > 0} onClick={() => answerTug(1, i)}><span className="key-badge">{String.fromCharCode(65 + i)}</span><MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Đỏ.</p>}</section>
+              {teamPanel(1, qb, freezeB)}
             </div>
+            {!tugStarted && <div className="tug2-overlay"><div className="tug2-howto"><h3>Cách chơi</h3><ul><li>⏱️ 120 giây</li><li>🏆 Hơn {tugWin} điểm thắng ngay</li><li>❓ Mỗi đội 6 câu riêng</li><li>❄️ Sai bị đóng băng 3 giây</li></ul><div className="filters"><input value={teamNames[0]} onChange={(e) => setTeamNames([e.target.value, teamNames[1]])} /><input value={teamNames[1]} onChange={(e) => setTeamNames([teamNames[0], e.target.value])} /></div><button className="primary" onClick={() => setTugStarted(true)}>Bắt đầu</button></div></div>}
           </section>; })()}
           {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'versus' && gameQs[gameIdx] && <section className="card">
             <p><strong>⚔️ Game Đối Kháng</strong> • Câu {gameIdx + 1}/{gameQs.length} • Người chơi 1: {vsScore[0]} • Người chơi 2: {vsScore[1]}</p>
-            <div className="tug-stage"><span>🧑 P1</span><div className="tug-track"><div className="tug-rope" style={{ left: `${50 + vsPush * 9}%` }}>⚔️</div></div><span>P2 🤖</span></div>
+            <div className="vs-steps">{Array.from({ length: vsWin * 2 + 1 }).map((_, i) => <span key={i} className={i === vsWin + vsPush ? "vs-marker" : ""}>{i === vsWin + vsPush ? "⚔️" : "·"}</span>)}</div><p className="muted">Đẩy đối thủ đủ {vsWin} bước để thắng</p>
             <MathText text={gameQs[gameIdx].content} />
             <div className="grid">
               <section className="card"><h3>Người chơi 1 {vsLock[0] ? '🔒 Bị khóa câu này' : ''}</h3><div className="filters">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={vsLock[0]} onClick={() => answerVersus(0, i)}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></section>
               <section className="card"><h3>Người chơi 2 {vsLock[1] ? '🔒 Bị khóa câu này' : ''}</h3><div className="filters">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={vsLock[1]} onClick={() => answerVersus(1, i)}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></section>
             </div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'mines' && gameQs[gameIdx] && <section className="card">
-            <p><strong>💣 Dò Mìn</strong> • Hàng {mineRow + 1}/5 • Mạng: {gameLives} ❤️ • Chọn ô chứa đáp án đúng để tiến lên</p>
-            <MathText text={gameQs[gameIdx].content} />
-            <div className="mine-zones">{(() => { const q = gameQs[gameIdx]; const distractors = q.options.map((op, i) => i).filter((i) => i !== q.correctIndex).slice(0, 2); const zones = [q.correctIndex, ...distractors].sort((a, b) => ((a * 7 + gameIdx * 3) % 5) - ((b * 7 + gameIdx * 3) % 5)); return zones.map((oi, zi) => <button key={zi} className="mine-zone" onClick={() => answerMine(oi)}><span>{['A', 'B', 'C'][zi]}</span><MathText text={q.options[oi] ?? ''} /></button>); })()}</div>
-            <p style={{ fontSize: 40, textAlign: 'center' }}>🪖</p>
-          </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'zombie' && gameQs[gameIdx] && <section className="card">
-            <p><strong>🧟 Chặn Zombie</strong> • Câu {gameIdx + 1}/{gameQs.length} • Điểm: {gameScore} • Mạng: {gameLives} ❤️</p>
-            <div className="zombie-track"><span className="zombie-run" style={{ left: `${zombiePos}%` }}>🧟</span><span className="zombie-fence">🏰</span></div>
-            <MathText text={gameQs[gameIdx].content} />
-            <div className="filters">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={gamePicked !== null} className={gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'primary' : ''} onClick={() => answerZombie(i)}>🎯 {String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div>
-          </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'turn' && gameQs[gameIdx] && <section className="card">
-            <p><strong>🎲 Game Theo Lượt</strong> • Lượt của Người chơi {turnPlayer + 1} {dice ? `• Xúc xắc: ${dice}` : ''}</p>
-            <div className="turn-board">{turnPos.map((pos, pi) => <div key={pi} className="turn-lane"><span>{['🔴', '🔵', '🟢', '🟡'][pi]} P{pi + 1}</span><div className="tug-track"><div className="tug-rope" style={{ left: `${(pos / 19) * 96 + 2}%` }}>{['🔴', '🔵', '🟢', '🟡'][pi]}</div></div><span>{pos}/19</span></div>)}</div>
-            <div className="filters"><button className="primary" disabled={turnPhase !== 'roll'} onClick={rollTurn}>🎲 TUNG XÚC XẮC</button>{dice > 0 && <strong>Xúc xắc: {dice}</strong>}</div>
-            {turnPhase === 'answer' && <><p>⚠️ Chướng ngại vật! Trả lời đúng để qua.</p><MathText text={gameQs[gameIdx].content} /><div className="filters">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={gamePicked !== null} className={gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'primary' : ''} onClick={() => answerTurn(i)}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></>}
-          </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'match' && <section className="card">
-            <p><strong>🧲 Kéo Thả Nối Ý</strong> • Đã nối đúng {matchDone.length}/4 • Bấm một câu bên trái rồi bấm đáp án tương ứng bên phải</p>
-            <div className="grid">
-              <div>{gameQs.slice(0, 4).map((q, i) => <button key={i} disabled={matchDone.includes(i)} className={`match-item ${matchSel === i ? 'primary' : ''}`} onClick={() => setMatchSel(i)}>{matchDone.includes(i) ? '✅ ' : ''}<MathText text={q.content} /></button>)}</div>
-              <div>{matchOrder.map((qi) => <button key={qi} disabled={matchDone.includes(qi)} className="match-item" onClick={() => answerMatch(qi)}>{matchDone.includes(qi) ? '✅ ' : ''}<MathText text={gameQs[qi]?.options[gameQs[qi].correctIndex] ?? ''} /></button>)}</div>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'mines' && gameQs[gameIdx] && <section className="mines-screen">
+            <div className="mines-top"><span className="mines-pill gold">ĐIỂM {gameScore}</span><span className="mines-lives">{[0, 1, 2].map((i) => <i key={i} className={i < gameLives ? 'on' : ''} />)}</span><span className="mines-pill">CÂU {gameIdx + 1}/{gameQs.length}</span></div>
+            <div className="mines-cols">
+              <div className="mines-qpanel"><small>CÂU HỎI</small><div className="mines-question"><MathText text={gameQs[gameIdx].content} /></div><div className="mines-soldier">🪖</div></div>
+              <div className="mines-field">{(() => { const q = gameQs[gameIdx]; const distractors = q.options.map((op, i) => i).filter((i) => i !== q.correctIndex).slice(0, 2); const zones = [q.correctIndex, ...distractors].sort((a, b) => ((a * 7 + gameIdx * 3) % 5) - ((b * 7 + gameIdx * 3) % 5)); return zones.map((oi, zi) => <button key={zi} className={`mines-strip ${mineBoom === zi ? 'boom' : ''}`} onClick={() => answerMine(oi)}><span className="mines-badge">{['A', 'B', 'C'][zi]}</span><MathText text={q.options[oi] ?? ''} />{mineBoom === zi && <span className="mines-explosion">💥</span>}{mineSoldier === zi && <span className="mines-walker">🪖</span>}</button>); })()}</div>
             </div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'flashcards' && gameQs[gameIdx] && <section className="card">
-            <p><strong>🃏 Thẻ Lật Học Nhóm</strong> • Thẻ {gameIdx + 1}/{Math.min(10, gameQs.length)} • Đã thuộc: {flashKnown}</p>
-            <div className={`flash-card big-card ${flashFlipped ? 'flipped' : ''}`} onClick={() => setFlashFlipped(!flashFlipped)}>{flashFlipped ? <><p><strong>Đáp án:</strong> <MathText text={gameQs[gameIdx].options[gameQs[gameIdx].correctIndex] ?? ''} /></p><MathText text={gameQs[gameIdx].explanation} /></> : <><MathText text={gameQs[gameIdx].content} /><p className="muted">Bấm vào thẻ để lật xem đáp án</p></>}</div>
-            {flashFlipped && <div className="filters"><button className="primary" onClick={() => answerFlash(true)}>Đã thuộc</button><button onClick={() => answerFlash(false)}>Chưa thuộc</button></div>}
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'zombie' && gameQs[gameIdx] && <section className="zombie-screen">
+            <div className="zombie-top"><span className="zombie-pill">⭐ {gameScore}</span><span className="zombie-pill">Câu {gameIdx + 1}/{gameQs.length}</span></div>
+            <div className="zombie-qcard"><MathText text={gameQs[gameIdx].content} /></div>
+            <div className="zombie-field">
+              <div className="zombie-fence">🚧</div>
+              {gameQs[gameIdx].options.map((op, i) => <button key={i} className="zombie-lane" style={{ top: `${8 + i * 23}%`, left: `${88 - zombiePos * 0.72}%` }} disabled={gamePicked !== null} onClick={() => answerZombie(i)}><span className="zombie-flag">{String.fromCharCode(65 + i)}</span>🧟</button>)}
+            </div>
+            {gamePicked !== null && <p>{gamePicked === gameQs[gameIdx].correctIndex ? '🎯 Bắn trúng!' : '😢 Bắn trượt.'} <MathText text={gameQs[gameIdx].explanation} /></p>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'paced' && gameQs[gameIdx] && <section className="card paced-present">
-            <p><strong>🎤 Trắc Nghiệm Theo Nhịp Độ</strong> • Câu {gameIdx + 1}/{gameQs.length}</p>
-            <div className="paced-question"><MathText text={gameQs[gameIdx].content} /></div>
-            <div className="grid">{gameQs[gameIdx].options.map((op, i) => <div key={i} className={`paced-option ${pacedReveal && i === gameQs[gameIdx].correctIndex ? 'correct' : ''}`}>{String.fromCharCode(65 + i)}. <MathText text={op} /></div>)}</div>
-            {pacedReveal && <p><MathText text={gameQs[gameIdx].explanation} /></p>}
-            <div className="filters">{!pacedReveal ? <button className="primary" onClick={() => { setPacedReveal(true); playSound('correct'); }}>Hiện đáp án</button> : <button className="primary" onClick={() => { setPacedReveal(false); nextGameQuestion(); }}>Câu tiếp theo</button>}</div>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'turn' && gameQs[gameIdx] && <section className="turn-screen">
+            <div className="turn-map">{turnPos.map((pos, pi) => <div key={pi} className="turn-lane"><span>{['🔴', '🔵', '🟢', '🟡'][pi]} P{pi + 1}</span><div className="turn-path"><div className="turn-token" style={{ left: `${(pos / 19) * 94 + 2}%` }}>{['🔴', '🔵', '🟢', '🟡'][pi]}</div>{[4, 9, 14, 19].map((o) => <span key={o} className="turn-obstacle" style={{ left: `${(o / 19) * 94 + 2}%` }}>🚧</span>)}</div><span>{pos}/19</span></div>)}</div>
+            <aside className="turn-panel"><h3>Game Theo Lượt</h3>{[0, 1, 2, 3].map((pi) => <p key={pi}>{['🔴', '🔵', '🟢', '🟡'][pi]} Người chơi {pi + 1} {turnPlayer === pi && <span className="turn-badge">Đến lượt</span>}</p>)}<div className="turn-dice">{dice ? ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][dice - 1] : '🎲'}</div><button className="primary turn-roll" disabled={turnPhase !== 'roll'} onClick={rollTurn}>TUNG XÚC XẮC</button></aside>
+            {turnPhase === 'answer' && <div className="game-modal"><div className="game-modal-card"><h3>⚠️ Chướng ngại vật!</h3><MathText text={gameQs[gameIdx].content} /><div className="modal-answers">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={gamePicked !== null} className={gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'correct' : gamePicked === i ? 'wrong' : ''} onClick={() => answerTurn(i)}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></div></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tilt' && gameQs[gameIdx] && <section className="card">
-            <p><strong>🙆 Quiz Nghiêng Đầu</strong> • Câu {gameIdx + 1}/{gameQs.length} • Điểm: {gameScore} • Dùng phím ← → hoặc nút nghiêng để chọn, Enter để chốt</p>
-            <MathText text={gameQs[gameIdx].content} />
-            <div className="grid">{gameQs[gameIdx].options.map((op, i) => <div key={i} className={`paced-option ${tiltSel === i ? 'tilt-selected' : ''} ${gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'correct' : ''}`}>{String.fromCharCode(65 + i)}. <MathText text={op} /></div>)}</div>
-            <div className="filters"><button onClick={() => setTiltSel((tiltSel + 3) % 4)}>⬅️ Nghiêng trái</button><button className="primary" disabled={gamePicked !== null} onClick={() => answerGame(tiltSel)}>Chốt đáp án {String.fromCharCode(65 + tiltSel)}</button><button onClick={() => setTiltSel((tiltSel + 1) % 4)}>Nghiêng phải ➡️</button></div>
-            {gamePicked !== null && <p>{gamePicked === gameQs[gameIdx].correctIndex ? '🎉 Đúng rồi!' : '😢 Chưa đúng.'} <MathText text={gameQs[gameIdx].explanation} /></p>}
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'match' && <section className="match-screen">
+            <div className="match-top"><span className="flying-pill">Câu 1/1</span><span>Điểm: {gameScore}</span></div>
+            <div className="match-cols">
+              <div>{gameQs.slice(0, 4).map((q, i) => <button key={i} className={`match-card ${matchSel === i ? 'sel' : ''} ${matchChecked ? (matchDone.includes(i) ? 'ok' : 'bad') : ''}`} onClick={() => setMatchSel(i)}><MathText text={q.content} /></button>)}</div>
+              <div className="match-lines">{matchDone.map((d) => <span key={d}>〰️</span>)}</div>
+              <div>{matchOrder.map((qi) => <button key={qi} className={`match-card ${matchChecked ? (matchDone.includes(qi) ? 'ok' : 'bad') : ''}`} onClick={() => answerMatch(qi)}><MathText text={gameQs[qi]?.options[gameQs[qi].correctIndex] ?? ''} /></button>)}</div>
+            </div>
+            <div className="filters"><button className="primary" disabled={matchDone.length < 4} onClick={() => { setMatchChecked(true); finishGame(matchDone.length * 25, matchDone.length); }}>Kiểm tra</button></div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'puzzle' && <section className="card">
-            <p><strong>🧩 Lật Mảnh Ghép</strong> • Đã mở {puzzleOpen.filter(Boolean).length}/6 • Bấm một ô để mở câu hỏi</p>
-            <div className="puzzle-grid">{[0, 1, 2, 3, 4, 5].map((i) => <button key={i} disabled={puzzleOpen[i]} onClick={() => setPuzzleTile(i)}>{puzzleOpen[i] ? '🌟' : i + 1}</button>)}</div>
-            {puzzleTile >= 0 && gameQs[puzzleTile] && <><MathText text={gameQs[puzzleTile].content} /><div className="filters">{gameQs[puzzleTile].options.map((op, i) => <button key={i} onClick={() => { if (i === gameQs[puzzleTile].correctIndex) { playSound('correct'); const open = [...puzzleOpen]; open[puzzleTile] = true; setPuzzleOpen(open); setPuzzleTile(-1); setGameScore(Math.round(open.filter(Boolean).length * 100 / 6)); if (open.filter(Boolean).length >= 6) finishGame(100, 6); } else playSound('wrong'); }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></>}
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'flashcards' && gameQs[gameIdx] && <section className="flash-screen">
+            <div className="flash-stage"><span className="flash-pile">Chưa thuộc<br />{gameIdx - flashKnown}</span>
+            <div className={`flash-big ${flashFlipped ? 'flipped' : ''}`} onClick={() => setFlashFlipped(!flashFlipped)}>{flashFlipped ? <><p><MathText text={gameQs[gameIdx].options[gameQs[gameIdx].correctIndex] ?? ''} /></p><MathText text={gameQs[gameIdx].explanation} /></> : <><MathText text={gameQs[gameIdx].content} /><small>Bấm để lật thẻ</small></>}</div>
+            <span className="flash-pile">Đã thuộc<br />{flashKnown}</span></div>
+            {flashFlipped && <div className="filters"><button className="flash-no" onClick={() => answerFlash(false)}>Chưa chắc</button><button className="flash-yes" onClick={() => answerFlash(true)}>Đã hiểu</button></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'train' && <section className="card">
-            <p><strong>🚂 Đoàn Tàu Tri Thức</strong> • Kéo các toa vào đúng thứ tự: đáp án của toa trước nối câu hỏi toa sau</p>
-            <div style={{ fontSize: 36 }}>🚂{trainPlaced.map((i) => <span key={i}>🚃</span>)}</div>
-            <div className="filters">{gameQs.slice(0, 4).map((q, i) => <button key={i} disabled={trainPlaced.includes(i)} onClick={() => setTrainPlaced([...trainPlaced, i])}>Toa {i + 1}: <MathText text={q.options[q.correctIndex] ?? ''} /></button>)}</div>
-            <div className="filters"><button onClick={() => setTrainMsg(`Gợi ý: toa tiếp theo là toa ${trainPlaced.length + 1}`)}>Gợi ý</button><button className="primary" onClick={() => { if (trainPlaced.length < 4) { setTrainMsg('Hãy đặt hết các toa rồi mới kiểm tra.'); return; } const ok = trainPlaced.every((v, i) => v === i); setTrainMsg(ok ? '🎉 Đoàn tàu hoàn chỉnh!' : 'Chưa đúng thứ tự, thử lại nhé.'); if (ok) finishGame(100, 4); }}>Kiểm tra</button><button onClick={() => setTrainPlaced([])}>Xếp lại</button></div>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'paced' && gameQs[gameIdx] && <section className="paced-screen">
+            <div className="paced-card"><small>Câu {gameIdx + 1}/{gameQs.length}</small><div className="paced-q"><MathText text={gameQs[gameIdx].content} /></div>
+            <div className="paced-answers">{gameQs[gameIdx].options.map((op, i) => <div key={i} className={pacedReveal && i === gameQs[gameIdx].correctIndex ? 'correct' : ''}><MathText text={op} /></div>)}</div>
+            {pacedReveal && <p><MathText text={gameQs[gameIdx].explanation} /></p>}</div>
+            <div className="paced-controls"><button onClick={() => { if (gameIdx > 0) { setGameIdx(gameIdx - 1); setPacedReveal(false); } }}>⬅️</button>{!pacedReveal ? <button className="paced-reveal" onClick={() => { setPacedReveal(true); playSound('correct'); }}>HIỆN ĐÁP ÁN</button> : <button className="paced-reveal" onClick={() => { setPacedReveal(false); nextGameQuestion(); }}>CÂU TIẾP THEO</button>}<button onClick={() => document.documentElement.requestFullscreen?.()}>⛶</button></div>
+          </section>}
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tilt' && gameQs[gameIdx] && (() => { const q = gameQs[gameIdx]; const distractor = q.options.findIndex((_, i) => i !== q.correctIndex); const pair = gameIdx % 2 === 0 ? [q.correctIndex, distractor] : [distractor, q.correctIndex]; return <section className="tilt-screen">
+            <div className="tilt-top"><span className="tilt-pill">Câu {gameIdx + 1}/{gameQs.length}</span><span>Nghiêng đầu hoặc bấm chọn đáp án</span><span className="tilt-score ok">✓ {tiltRight}</span><span className="tilt-score bad">✗ {tiltWrong}</span></div>
+            <div className="tilt-question"><MathText text={q.content} /></div>
+            <div className="tilt-blocks">
+              <button className={`tilt-block left ${tiltFb && pair[0] === q.correctIndex ? 'correct' : tiltFb === 'bad' && pair[0] !== q.correctIndex ? 'wrong' : ''}`} disabled={!!tiltFb} onClick={() => answerTilt(pair[0])}>👈 <MathText text={q.options[pair[0]] ?? ''} /></button>
+              <div className="tilt-camera">📷</div>
+              <button className={`tilt-block right ${tiltFb && pair[1] === q.correctIndex ? 'correct' : tiltFb === 'bad' && pair[1] !== q.correctIndex ? 'wrong' : ''}`} disabled={!!tiltFb} onClick={() => answerTilt(pair[1])}><MathText text={q.options[pair[1]] ?? ''} /> 👉</button>
+            </div>
+            {tiltFb && <div className={`tilt-fb ${tiltFb}`}>{tiltFb === 'ok' ? '✓' : '✗'}<small>CÂU TIẾP…</small></div>}
+          </section>; })()}
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'puzzle' && <section className="puzzle-screen">
+            <div className="puzzle-board">{[0, 1, 2, 3, 4, 5].map((i) => <button key={i} className="puzzle-tile" style={{ background: puzzleOpen[i] ? 'linear-gradient(135deg,#fde68a,#f59e0b)' : ['#a855f7', '#3b82f6', '#f97316', '#ec4899', '#22c55e', '#ef4444'][i] }} disabled={puzzleOpen[i]} onClick={() => { setPuzzleTile(i); setPuzzleWrong(-1); }}>{puzzleOpen[i] ? '🌟' : i + 1}</button>)}</div>
+            <div className="puzzle-progress"><div style={{ width: `${puzzleOpen.filter(Boolean).length * 100 / 6}%` }} /><span>Đã mở {puzzleOpen.filter(Boolean).length}/6</span></div>
+            <button className="primary" onClick={() => setTrainMsg('Tên ảnh bí mật: Ngôi sao vàng')}>Giải mã tên ảnh</button>
+            {trainMsg && gameModeId === 'puzzle' && <p className="notice">{trainMsg}</p>}
+            {puzzleTile >= 0 && gameQs[puzzleTile] && <div className="game-modal"><div className="game-modal-card"><h3>Ô số {puzzleTile + 1}</h3><MathText text={gameQs[puzzleTile].content} /><div className="modal-answers">{gameQs[puzzleTile].options.map((op, i) => <button key={i} className={puzzleWrong === i ? 'wrong' : ''} onClick={() => { if (i === gameQs[puzzleTile].correctIndex) { playSound('correct'); const open = [...puzzleOpen]; open[puzzleTile] = true; setPuzzleOpen(open); setPuzzleTile(-1); setGameScore(Math.round(open.filter(Boolean).length * 100 / 6)); if (open.filter(Boolean).length >= 6) finishGame(100, 6); } else { playSound('wrong'); setPuzzleWrong(i); } }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div><button onClick={() => setPuzzleTile(-1)}>Đóng</button></div></div>}
+          </section>}
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'train' && <section className="train-screen">
+            <div className="train-track"><span className="train-engine">🚂</span>{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className="train-slot">{trainPlaced[i] !== undefined ? '🚃' : i + 1}</span>)}</div>
+            <div className="train-yard">{gameQs.slice(0, 6).map((q, i) => <button key={i} className="train-car" style={{ background: ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7', '#ec4899'][i] }} disabled={trainPlaced.includes(i)} onClick={() => setTrainPlaced([...trainPlaced, i])}><span>Toa {i + 1}</span><MathText text={q.options[q.correctIndex] ?? ''} /></button>)}</div>
+            <div className="filters"><button onClick={() => setTrainMsg(`Gợi ý: toa tiếp theo là toa ${trainPlaced.length + 1}`)}>Gợi ý</button><button className="primary" disabled={trainPlaced.length < 6} onClick={() => { const ok = trainPlaced.every((v, i) => v === i); setTrainMsg(ok ? '🎉 Đoàn tàu hoàn chỉnh!' : 'Chưa đúng thứ tự, thử lại nhé.'); if (ok) finishGame(100, 6); }}>Kiểm tra</button><button onClick={() => { setTrainPlaced([]); setTrainMsg(''); }}>Xếp lại</button></div>
             {trainMsg && <p className="notice">{trainMsg}</p>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'flying' && gameQs[gameIdx] && (() => { const answer = (gameQs[gameIdx].options[gameQs[gameIdx].correctIndex] ?? '').replace(/\$/g, ''); const words = answer.split(/\s+/).filter(Boolean); const pool = [...words].sort((a, b) => a.localeCompare(b)); return <section className="card">
-            <p><strong>🫧 Từ Ngữ Biết Bay</strong> • Câu {gameIdx + 1}/{gameQs.length} • Bắt các từ đúng thứ tự để ghép đáp án</p>
-            <MathText text={gameQs[gameIdx].content} />
-            <div>{pool.map((w, i) => <button key={i} className="bubble-fly" disabled={flyPicked.includes(w)} onClick={() => { if (w === words[flyPicked.length]) { playSound('correct'); const picked = [...flyPicked, w]; setFlyPicked(picked); if (picked.length >= words.length) { setGameScore(gameScore + Math.round(100 / gameQs.length)); setGameCorrect(gameCorrect + 1); setTimeout(() => { setFlyPicked([]); if (gameIdx + 1 >= gameQs.length) finishGame(gameScore + Math.round(100 / gameQs.length), gameCorrect + 1); else setGameIdx(gameIdx + 1); }, 600); } } else playSound('wrong'); }}>{w}</button>)}</div>
-            <p>Đã ghép: <strong>{flyPicked.join(' ')}</strong></p>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'flying' && gameQs[gameIdx] && (() => { const answer = (gameQs[gameIdx].options[gameQs[gameIdx].correctIndex] ?? '').replace(/\$/g, ''); const words = answer.split(/\s+/).filter(Boolean); const pool = [...words].sort((a, b) => a.localeCompare(b)); return <section className="flying-screen">
+            <div className="flying-top"><span className="flying-pill">Câu {gameIdx + 1}/{gameQs.length}</span><span>Bắt các từ ghép thành đáp án</span><span className="flying-pill">⏳ {gameTimeLeft}s</span></div>
+            <div className="flying-question"><MathText text={gameQs[gameIdx].content} /></div>
+            <div className="flying-field">{pool.map((w, i) => <button key={i} className="flying-word" style={{ background: ['#ec4899', '#3b82f6', '#22c55e', '#a855f7'][i % 4], animationDelay: `${i * 0.3}s` }} disabled={flyPicked.includes(w)} onClick={() => { playSound('click'); setFlyPicked([...flyPicked, w]); }}>{w}</button>)}</div>
+            <div className="flying-bar">{words.map((_, i) => flyPicked[i] ? <button key={i} className="flying-chip" onClick={() => setFlyPicked(flyPicked.filter((_, x) => x !== i))}>{flyPicked[i]}</button> : <span key={i} className="flying-slot" />)}</div>
+            <div className="filters"><button className="primary" disabled={flyPicked.length < words.length} onClick={() => { const ok = flyPicked.join(' ') === words.join(' '); if (ok) { playSound('correct'); setGameScore(gameScore + Math.round(100 / gameQs.length)); setGameCorrect(gameCorrect + 1); } else { playSound('wrong'); setGameScore(Math.max(0, Math.round(gameScore * 0.8))); } setTimeout(() => { setFlyPicked([]); if (gameIdx + 1 >= gameQs.length) finishGame(ok ? gameScore + Math.round(100 / gameQs.length) : Math.max(0, Math.round(gameScore * 0.8)), gameCorrect + (ok ? 1 : 0)); else setGameIdx(gameIdx + 1); }, 700); }}>Kiểm tra</button></div>
           </section>; })()}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'crossword' && <section className="card">
-            <p><strong>🔐 Ô Chữ Khóa Bí Mật</strong> • Bấm hàng ngang để mở câu hỏi, đúng sẽ lộ chữ của khóa</p>
-            <div className="keyword-row">{'TOANHOC'.split('').map((ch, i) => <span key={i}>{crossDone.includes(i) ? ch : '?'}</span>)}</div>
-            <div>{gameQs.slice(0, 6).map((q, i) => <button key={i} disabled={crossDone.includes(i)} className="match-item" onClick={() => setCrossRow(i)}>Hàng {i + 1}{crossDone.includes(i) ? ' ✅' : ''}</button>)}</div>
-            {crossRow >= 0 && gameQs[crossRow] && <><MathText text={gameQs[crossRow].content} /><div className="filters">{gameQs[crossRow].options.map((op, i) => <button key={i} onClick={() => { if (i === gameQs[crossRow].correctIndex) { playSound('correct'); const done = [...crossDone, crossRow]; setCrossDone(done); setCrossRow(-1); if (done.length >= 6) finishGame(100, 6); } else playSound('wrong'); }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></>}
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'crossword' && <section className="cross-screen">
+            <div className="cross-board">{gameQs.slice(0, 6).map((q, i) => <button key={i} className={`cross-row ${crossRow === i ? 'sel' : ''}`} disabled={crossDone.includes(i)} onClick={() => setCrossRow(i)}><span className="cross-num">{i + 1}</span>{'TOANHOC'.split('').slice(0, 5).map((ch, ci) => <span key={ci} className={ci === 2 ? 'cross-key' : 'cross-cell'}>{crossDone.includes(i) ? ch : ''}</span>)}</button>)}</div>
+            {crossRow >= 0 && gameQs[crossRow] && <div className="cross-qbox"><MathText text={gameQs[crossRow].content} /><div className="modal-answers">{gameQs[crossRow].options.map((op, i) => <button key={i} className={puzzleWrong === i ? 'wrong' : ''} onClick={() => { if (i === gameQs[crossRow].correctIndex) { playSound('correct'); const done = [...crossDone, crossRow]; setCrossDone(done); setCrossRow(-1); setPuzzleWrong(-1); if (done.length >= 6) finishGame(100, 6); } else { playSound('wrong'); setPuzzleWrong(i); } }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'treasure' && <section className="card">
-            <p><strong>🗺️ Săn Kho Báu</strong> • Di chuyển nhân vật tới quái vật, thắng câu hỏi để thu chữ cái • Đã thu {heroLetters}/4</p>
-            <div className="hero-grid">{[0, 1, 2, 3, 4].map((y) => [0, 1, 2, 3, 4].map((x) => { const monsters: [number, number][] = [[1, 1], [3, 2], [2, 0], [4, 3]]; const mi = monsters.findIndex(([mx, my]) => mx === x && my === y); const isHero = heroPos[0] === x && heroPos[1] === y; return <span key={`${x}-${y}`}>{isHero ? '🧑' : mi >= 0 && mi >= heroLetters ? '👹' : x === 4 && y === 0 ? '💎' : '·'}</span>; }))}</div>
-            <div className="filters"><button onClick={() => setHeroPos([heroPos[0], Math.max(0, heroPos[1] - 1)])}>⬆️</button><button onClick={() => setHeroPos([Math.max(0, heroPos[0] - 1), heroPos[1]])}>⬅️</button><button onClick={() => setHeroPos([Math.min(4, heroPos[0] + 1), heroPos[1]])}>➡️</button><button onClick={() => setHeroPos([heroPos[0], Math.min(4, heroPos[1] + 1)])}>⬇️</button><button className="primary" onClick={() => { const monsters: [number, number][] = [[1, 1], [3, 2], [2, 0], [4, 3]]; const mi = monsters.findIndex(([mx, my]) => mx === heroPos[0] && my === heroPos[1]); setHeroFight(mi); }}>TẤN CÔNG</button></div>
-            {heroFight >= 0 && gameQs[heroFight] && <><MathText text={gameQs[heroFight].content} /><div className="filters">{gameQs[heroFight].options.map((op, i) => <button key={i} onClick={() => { if (i === gameQs[heroFight].correctIndex) { playSound('correct'); const letters = heroLetters + 1; setHeroLetters(letters); setHeroFight(-1); if (letters >= 4) finishGame(100, 4); } else playSound('wrong'); }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></>}
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'treasure' && <section className="treasure-screen">
+            <div className="treasure-map"><div className="hero-grid">{[0, 1, 2, 3, 4].map((y) => [0, 1, 2, 3, 4].map((x) => { const monsters: [number, number][] = [[1, 1], [3, 2], [2, 0], [4, 3]]; const mi = monsters.findIndex(([mx, my]) => mx === x && my === y); const isHero = heroPos[0] === x && heroPos[1] === y; return <span key={`${x}-${y}`} className={mi >= 0 && mi >= heroLetters ? 'monster-cell' : ''}>{isHero ? '🧑' : mi >= 0 && mi >= heroLetters ? '🐲' : x === 4 && y === 0 ? '💎' : '🌲'}</span>; }))}</div>
+            <div className="filters"><button onClick={() => setHeroPos([heroPos[0], Math.max(0, heroPos[1] - 1)])}>⬆️</button><button onClick={() => setHeroPos([Math.max(0, heroPos[0] - 1), heroPos[1]])}>⬅️</button><button onClick={() => setHeroPos([Math.min(4, heroPos[0] + 1), heroPos[1]])}>➡️</button><button onClick={() => setHeroPos([heroPos[0], Math.min(4, heroPos[1] + 1)])}>⬇️</button><button className="primary" onClick={() => { const monsters: [number, number][] = [[1, 1], [3, 2], [2, 0], [4, 3]]; setHeroFight(monsters.findIndex(([mx, my]) => mx === heroPos[0] && my === heroPos[1])); }}>TẤN CÔNG</button></div></div>
+            <aside className="treasure-panel"><p>🧑 Hộ chiếu người chơi</p><p>PV: {heroHp}</p><div className="treasure-hp"><div style={{ width: `${heroHp}%` }} /></div><p>{heroLetters}/4 từ khóa</p><p style={{ fontSize: 40 }}>{heroLetters >= 4 ? '🔓💎' : '🔒🧰'}</p><div className="treasure-letters">{'TOAN'.split('').map((ch, i) => <span key={i}>{i < heroLetters ? ch : '?'}</span>)}</div></aside>
+            {heroFight >= 0 && gameQs[heroFight] && <div className="game-modal"><div className="game-modal-card"><p style={{ fontSize: 54, textAlign: 'center' }}>🐲</p><MathText text={gameQs[heroFight].content} /><div className="modal-answers">{gameQs[heroFight].options.map((op, i) => <button key={i} className={puzzleWrong === i ? 'wrong' : ''} onClick={() => { if (i === gameQs[heroFight].correctIndex) { playSound('correct'); const letters = heroLetters + 1; setHeroLetters(letters); setHeroFight(-1); setPuzzleWrong(-1); if (letters >= 4) finishGame(100, 4); } else { playSound('wrong'); setPuzzleWrong(i); setHeroHp(Math.max(0, heroHp - 25)); } }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></div></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'stars' && gameQs[gameIdx] && <section className="card">
-            <p><strong>⭐ Cuộc Đua Ngôi Sao</strong> • Câu {gameIdx + 1}/{gameQs.length} • Ba lô còn {bag} sao • Giơ số ngón tay tương ứng đáp án (hoặc bấm)</p>
-            <div className="tug-stage"><span>🧑 P1: {starScore[0]}⭐</span><span style={{ fontSize: 40 }}>🎒</span><span>P2: {starScore[1]}⭐ 🤖</span></div>
-            <MathText text={gameQs[gameIdx].content} />
-            <div className="grid">
-              <section className="card"><h3>Người chơi 1 {starLock[0] ? '🔒' : ''}</h3><div className="filters">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={starLock[0]} onClick={() => answerStars(0, i)}>{i + 1} ngón tay. <MathText text={op} /></button>)}</div></section>
-              <section className="card"><h3>Người chơi 2 {starLock[1] ? '🔒' : ''}</h3><div className="filters">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={starLock[1]} onClick={() => answerStars(1, i)}>{i + 1} ngón tay. <MathText text={op} /></button>)}</div></section>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'stars' && gameQs[gameIdx] && <section className="stars-screen">
+            <div className="stars-top"><span className="stars-pill">🧑 {starScore[0]}⭐</span><span className="stars-clock">⏰ 2:00</span><span className="stars-pill">{starScore[1]}⭐ 🤖</span></div>
+            <div className="stars-question"><MathText text={gameQs[gameIdx].content} /></div>
+            <div className="stars-cols">
+              {[0, 1].map((p) => <div key={p} className="stars-player"><div className="stars-camera">📷</div><div className="stars-answers">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={starLock[p as 0 | 1]} onClick={() => answerStars(p as 0 | 1, i)}><small>✋ {i + 1} ngón</small><MathText text={op} /></button>)}</div></div>).slice(0, 1)}
+              <div className="stars-bag"><span>🎒</span><strong>còn {bag} sao</strong></div>
+              {[1].map((p) => <div key={p} className="stars-player"><div className="stars-camera">📷</div><div className="stars-answers">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={starLock[1]} onClick={() => answerStars(1, i)}><small>✋ {i + 1} ngón</small><MathText text={op} /></button>)}</div></div>)}
             </div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && !['tug', 'versus', 'mines', 'zombie', 'turn', 'match', 'flashcards', 'paced', 'tilt', 'abc', 'paper', 'stars', 'puzzle', 'train', 'flying', 'crossword', 'treasure'].includes(gameModeId) && gameQs[gameIdx] && (<section className="card">
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'fruit' && gameQs[gameIdx] && <section className="fruit-screen">
+            <div className="fruit-head"><div className="fruit-qcard"><small>Câu {gameIdx + 1}/{gameQs.length}</small><MathText text={gameQs[gameIdx].content} /><small>Điểm: {gameScore}/100</small></div>
+            <div className="fruit-bands">{gameQs[gameIdx].options.map((op, i) => <span key={i} style={{ background: ['#22c55e', '#ef4444', '#eab308', '#a855f7'][i % 4] }}><MathText text={op} /></span>)}</div></div>
+            <div className="fruit-field">{gameQs[gameIdx].options.map((op, i) => <button key={i} className="fruit-item" style={{ left: `${8 + i * 24}%`, animationDelay: `${i * 0.4}s` }} disabled={gamePicked !== null} onClick={() => answerGame(i)}>{['🍉', '🍅', '🍋', '🍇'][i % 4]}</button>)}</div>
+            <p className="fruit-clock">⏳ {gameTimeLeft}s</p>
+            {gamePicked !== null && <p>{gamePicked === gameQs[gameIdx].correctIndex ? '🎉 Chém trúng!' : '😢 Chưa đúng.'} <MathText text={gameQs[gameIdx].explanation} /></p>}
+          </section>}
+          {view === 'play' && gameQs.length > 0 && !gameDone && !['tug', 'fruit', 'versus', 'mines', 'zombie', 'turn', 'match', 'flashcards', 'paced', 'tilt', 'abc', 'paper', 'stars', 'puzzle', 'train', 'flying', 'crossword', 'treasure'].includes(gameModeId) && gameQs[gameIdx] && (<section className="card">
             <p><strong>{GAME_MODES.find((m) => m.id === gameModeId)?.icon} {GAME_MODES.find((m) => m.id === gameModeId)?.name}</strong> • Câu {gameIdx + 1}/{gameQs.length} • Điểm: {gameScore} • Chuỗi đúng: {gameStreak} 🔥 • Thời gian: {gameTimeLeft}s{gameLives < 90 ? ` • Mạng: ${gameLives} ❤️` : ''}</p>
             <div style={{ background: 'var(--border, #ddd)', borderRadius: 8, height: 10, overflow: 'hidden' }}><div style={{ width: `${((gameIdx + (gamePicked !== null ? 1 : 0)) / gameQs.length) * 100}%`, background: '#16a34a', height: '100%', transition: 'width .4s' }} /></div>
             <p className="muted">{gameQs[gameIdx].meta} • {GAME_MODES.find((m) => m.id === gameModeId)?.desc}</p>
