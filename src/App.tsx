@@ -58,6 +58,9 @@ interface Profile {
   english_requested: boolean;
   trial_ends_at: string;
   created_at: string;
+  referral_code?: string | null;
+  referred_by?: string | null;
+  referral_count?: number;
 }
 
 interface EnglishVocabulary { id: string; grade: number; lesson: string; lesson_vi: string; term: string; meaning: string; freq: number; ipa?: string; }
@@ -701,6 +704,8 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [authRole, setAuthRole] = useState<'student' | 'teacher'>('student');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [referralInput, setReferralInput] = useState('');
+  const [referralMsg, setReferralMsg] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryToken, setRecoveryToken] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -875,6 +880,34 @@ export default function App() {
     const newEnd = new Date(base + cleanDays * 86400000);
     const ok = await updateProfile(pr.user_id, { trial_ends_at: newEnd.toISOString() });
     if (ok) setAdminUserMsg(`Đã cấp/gia hạn full tính năng ${cleanDays} ngày cho ${pr.email}. Hạn mới: ${newEnd.toLocaleString('vi-VN')}.`);
+  }
+
+  function referralErrorText(err?: string) {
+    if (err === 'invalid_code') return 'Mã giới thiệu không đúng, bạn kiểm tra lại nhé.';
+    if (err === 'already_used') return 'Tài khoản này đã dùng mã giới thiệu rồi.';
+    if (err === 'self_referral') return 'Bạn không dùng mã giới thiệu của chính mình được.';
+    if (err === 'too_late') return 'Mã giới thiệu chỉ áp dụng trong 7 ngày đầu sau khi đăng ký.';
+    if (err === 'empty_code') return 'Bạn nhập mã giới thiệu nhé.';
+    return 'Chưa áp dụng được mã giới thiệu, bạn thử lại nhé.';
+  }
+
+  async function applyReferralCode(codeRaw: string) {
+    const code = codeRaw.trim().toUpperCase();
+    if (!code) { setReferralMsg('Bạn nhập mã giới thiệu nhé.'); return; }
+    try {
+      const res = await supabaseRpc<{ ok: boolean; error?: string; new_trial_ends_at?: string }>('apply_referral_code', { p_code: code }, true);
+      localStorage.removeItem('toan-thpt-referral-code');
+      if (res?.ok) {
+        setReferralInput('');
+        setReferralMsg('Áp dụng mã giới thiệu thành công: bạn được thêm 3 ngày full tính năng, người giới thiệu bạn cũng được thêm 3 ngày.');
+        await loadProfile();
+      } else setReferralMsg(referralErrorText(res?.error));
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  async function copyReferralText(text: string, label: string) {
+    try { await navigator.clipboard?.writeText(text); setReferralMsg(`Đã sao chép ${label}.`); }
+    catch { setReferralMsg(`Bạn sao chép ${label} này nhé: ${text}`); }
   }
 
   async function requestEnglish() {
@@ -1830,6 +1863,7 @@ function baseChapter(chapter: string): string {
   async function handleSignUp() {
     setLoading(true); setError('');
     try {
+      if (referralInput.trim()) localStorage.setItem('toan-thpt-referral-code', referralInput.trim().toUpperCase());
       const s = await signUp(email.trim(), password, authRole);
       if (s) { localStorage.setItem('toan-thpt-last-active', String(Date.now())); setSession(s); setMatrixMsg('Đã tạo tài khoản và đăng nhập.'); }
       else setMatrixMsg('Đã tạo tài khoản. Nếu Supabase yêu cầu xác nhận email, hãy xác nhận rồi đăng nhập.');
@@ -2271,6 +2305,17 @@ function baseChapter(chapter: string): string {
     return () => window.clearInterval(t);
   }, [session]);
   useEffect(() => { if (session) { void loadProfile(); } else setProfile(null); }, [session]);
+
+  useEffect(() => {
+    const ref = new URLSearchParams(window.location.search).get('ref');
+    if (ref?.trim()) { localStorage.setItem('toan-thpt-referral-code', ref.trim().toUpperCase()); setReferralInput(ref.trim().toUpperCase()); }
+  }, []);
+
+  useEffect(() => {
+    if (!profile || profile.referred_by) return;
+    const pending = localStorage.getItem('toan-thpt-referral-code');
+    if (pending) void applyReferralCode(pending);
+  }, [profile?.user_id, profile?.referred_by]);
   useEffect(() => { if (session && canTeach) void loadTeacherData(); }, [session, canTeach]);
   useEffect(() => { if ((tab === 'admin' || tab === 'users' || tab === 'payment') && isAdmin) void loadProfiles(); }, [tab, isAdmin]);
   useEffect(() => { if (tab === 'payment') { void loadPaymentRequests(); void loadPaymentSettings(); } }, [tab, session, isAdmin]);
@@ -2369,10 +2414,11 @@ function baseChapter(chapter: string): string {
                 <label>Mật khẩu<input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="mật khẩu" /></label>
                 <button onClick={() => setShowPassword(!showPassword)}>{showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</button>
                 {authMode === 'register' && <label>Vai trò đăng ký<select value={authRole} onChange={(e) => setAuthRole(e.target.value as 'student' | 'teacher')}><option value="student">Học sinh</option><option value="teacher">Giáo viên</option></select></label>}
+                {authMode === 'register' && <label>Mã giới thiệu (nếu có)<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập đúng mã được thêm 3 ngày full" /></label>}
                 {authMode === 'login' ? <button className="primary" onClick={() => void handleSignIn()}>Đăng nhập</button> : <button className="primary" onClick={() => void handleSignUp()}>Đăng ký tài khoản</button>}
                 <button onClick={() => void handleRecover()}>Quên mật khẩu</button>
                 <button onClick={() => void handleResend()}>Gửi lại email xác nhận</button>
-                <span>Tài khoản mới được dùng thử full tính năng 3 ngày. Nếu 3 ngày không quay lại, hệ thống sẽ yêu cầu đăng nhập lại.</span>
+                <span>Tài khoản mới được dùng thử full tính năng 3 ngày; nhập đúng mã giới thiệu được thêm 3 ngày nữa. Nếu 3 ngày không quay lại, hệ thống sẽ yêu cầu đăng nhập lại.</span>
               </div>
             </>
           )}
@@ -2410,6 +2456,9 @@ function baseChapter(chapter: string): string {
               <div className="account-info">
                 <strong>{isAdmin ? 'Quản trị' : profile?.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}: {session.user?.email ?? 'đã đăng nhập'}</strong>
                 <span>{isAdmin ? 'Toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản giới hạn — liên hệ quản trị để cấp quyền'}</span>
+                {profile?.referral_code && <span>Mã giới thiệu của bạn: <strong>{profile.referral_code}</strong> · Đã giới thiệu {profile.referral_count ?? 0} người (mỗi lượt đúng mã: bạn và bạn của bạn đều được thêm 3 ngày full)</span>}
+                {profile && !profile.referred_by && <div className="filters"><label>Mã giới thiệu<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã của người giới thiệu" /></label><button onClick={() => void applyReferralCode(referralInput)}>Áp dụng mã</button></div>}
+                {referralMsg && <span>{referralMsg}</span>}
                 <div className="filters"><button onClick={() => goTab('payment')}>Thanh toán / gia hạn</button>{isAdmin && <button onClick={() => goTab('users')}>Quản lý người dùng</button>}<button onClick={() => { signOut(); setSession(null); setProfile(null); setShowAccountMenu(false); }}>Đăng xuất</button></div>
               </div>
             ) : (
@@ -2417,9 +2466,10 @@ function baseChapter(chapter: string): string {
                 <label>Email<input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email" /></label>
                 <label>Mật khẩu<input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="mật khẩu" /></label><button onClick={() => setShowPassword(!showPassword)}>{showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</button>
                 <label>Vai trò đăng ký<select value={authRole} onChange={(e) => setAuthRole(e.target.value as 'student' | 'teacher')}><option value="student">Học sinh</option><option value="teacher">Giáo viên</option></select></label>
+                <label>Mã giới thiệu (nếu có)<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập đúng mã được thêm 3 ngày full" /></label>
                 <button className="primary" onClick={() => void handleSignIn()}>Đăng nhập</button>
                 <button onClick={() => void handleSignUp()}>Đăng ký</button><button onClick={() => void handleRecover()}>Quên mật khẩu</button><button onClick={() => void handleResend()}>Gửi lại email xác nhận</button>{recoveryToken && <button className="primary" onClick={() => void handleNewPassword()}>Đặt mật khẩu mới</button>}
-                <span>Tài khoản mới được dùng thử full tính năng 3 ngày. Mật khẩu được mã hóa một chiều, app không lưu mật khẩu gốc.</span>
+                <span>Tài khoản mới được dùng thử full tính năng 3 ngày; nhập đúng mã giới thiệu được thêm 3 ngày nữa. Mật khẩu được mã hóa một chiều, app không lưu mật khẩu gốc.</span>
               </div>
             )}
           </section>
@@ -3141,6 +3191,7 @@ function baseChapter(chapter: string): string {
             </div>
             {session && <div className="filters"><button className="primary" onClick={() => void createPaymentRequest()}>Tạo giao dịch gia hạn {paymentPackage} ngày</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button><span className="muted">Sau khi tạo giao dịch, quét QR bên dưới để chuyển đúng số tiền và đúng mã giao dịch. App tự kiểm tra mỗi 10 giây; thanh toán hoàn thành là full tính năng mở ngay.</span></div>}
             {session && (() => { const own = isAdmin ? paymentRequests : paymentRequests.filter((r) => r.user_id === session.user?.id); const paidTotal = own.filter((r) => r.status === 'paid' || r.status === 'approved').reduce((sum, r) => sum + Number(r.amount || 0), 0); const pending = own.filter((r) => r.status === 'pending').length; const daysLeft = profile ? Math.max(0, Math.ceil((new Date(profile.trial_ends_at).getTime() - Date.now()) / 86400000)) : 0; return <div className="grid"><section className="card"><h3>Số dư đã thanh toán</h3><p className="big">{paidTotal.toLocaleString('vi-VN')}đ</p></section><section className="card"><h3>Thời hạn full còn lại</h3><p className="big">{isAdmin || profile?.full_access ? 'Vĩnh viễn' : `${daysLeft} ngày`}</p></section><section className="card"><h3>Giao dịch chờ hoàn thành</h3><p className="big">{pending}</p><p className="muted">Kiểm tra lần cuối: {paymentLastCheck || '—'}</p></section></div>; })()}
+            {session && profile?.referral_code && <section className="card"><h3>Giới thiệu bạn bè — cả hai cùng được thêm 3 ngày full</h3><p>Mã giới thiệu của bạn: <span className="payment-code">{profile.referral_code}</span></p><p className="muted">Bạn bè đăng ký và nhập đúng mã của bạn trong 7 ngày đầu sẽ được thêm 3 ngày full tính năng, bạn cũng được thêm 3 ngày (tối đa 10 lượt nhận thưởng). Đã giới thiệu: {profile.referral_count ?? 0} người.</p><div className="filters"><button onClick={() => void copyReferralText(profile.referral_code!, 'mã giới thiệu')}>Sao chép mã</button><button onClick={() => void copyReferralText(`${window.location.origin}${window.location.pathname}?ref=${profile.referral_code}`, 'link giới thiệu')}>Sao chép link giới thiệu</button></div>{!profile.referred_by && <div className="filters"><label>Mã giới thiệu của người giới thiệu bạn<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã để được thêm 3 ngày full" /></label><button className="primary" onClick={() => void applyReferralCode(referralInput)}>Áp dụng mã</button></div>}{referralMsg && <p className="notice">{referralMsg}</p>}</section>}
             {session && (() => { const ownPending = paymentRequests.find((r) => r.user_id === session.user?.id && r.status === 'pending'); if (!ownPending) return null; const code = ownPending.transfer_code || ownPending.note; const qrUrl = paymentQrUrl(paymentSettings, ownPending); const maskedAccount = paymentSettings?.account_number ? `••••${paymentSettings.account_number.slice(-4)}` : ''; return <section className="card payment-qr"><h3>Quét QR để thanh toán</h3>{qrUrl ? <><img src={qrUrl} alt={`QR thanh toán ${code}`} /><p><strong>{ownPending.amount.toLocaleString('vi-VN')}đ</strong> · Gói {ownPending.package_days} ngày</p><p className="meta">{paymentSettings?.bank_id} · {maskedAccount}{paymentSettings?.account_name ? ` · ${paymentSettings.account_name}` : ''}</p><p>Nội dung chuyển khoản: <span className="payment-code">{code}</span></p><div className="filters"><button onClick={() => void navigator.clipboard?.writeText(code)}>Sao chép mã</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button></div></> : <p className="notice">QR chưa sẵn sàng vì quản trị chưa nhập tài khoản nhận tiền. Giao dịch vẫn chờ với mã <span className="payment-code">{code}</span>.</p>}</section>; })()}
             {isAdmin && <section className="card"><h3>Cấu hình QR nhận tiền</h3><div className="filters"><label>Mã ngân hàng<input value={paymentBankId} onChange={(e) => setPaymentBankId(e.target.value)} placeholder="TPB" /></label><label>Số tài khoản nhận tiền<input value={paymentAccountNumber} onChange={(e) => setPaymentAccountNumber(e.target.value)} placeholder="Nhập số tài khoản TPBank" inputMode="numeric" /></label><label>Tên chủ tài khoản<input value={paymentAccountName} onChange={(e) => setPaymentAccountName(e.target.value)} placeholder="Y DOI BOL" /></label><button className="primary" onClick={() => void savePaymentSettings()}>Lưu cấu hình QR</button></div>{paymentSettingsMsg && <p className="notice">{paymentSettingsMsg}</p>}</section>}
             {paymentMsg && <p className="notice">{paymentMsg}</p>}
@@ -3193,7 +3244,7 @@ function baseChapter(chapter: string): string {
             return (
             <section className="card" key={pr.user_id}>
               <p><strong>{pr.email}</strong> · {pr.role === 'admin' ? 'Quản trị' : pr.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}</p>
-              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'}</p>
+              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'} · Mã giới thiệu: {pr.referral_code ?? '—'} · Đã giới thiệu {pr.referral_count ?? 0} người</p>
               {pr.role !== 'admin' && <div className="filters">
                 <button onClick={() => void updateProfile(pr.user_id, { full_access: !pr.full_access })}>{pr.full_access ? 'Thu hồi full vĩnh viễn' : 'Cấp full vĩnh viễn'}</button>
                 <button onClick={() => void updateProfile(pr.user_id, { english_access: !pr.english_access, english_requested: false })}>{pr.english_access ? 'Thu hồi tiếng Anh' : 'Cấp tiếng Anh'}</button>
