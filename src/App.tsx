@@ -945,6 +945,12 @@ export default function App() {
     } catch (e) { setPaymentMsg(e instanceof Error ? e.message : String(e)); }
   }
 
+  function scrollToListStart(id: string) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+  }
+
   async function loadVocab(nextPage = vocabPage) {
     if (!isSupabaseConfigured || !hasEnglish) return;
     setLoading(true); setError('');
@@ -2369,7 +2375,7 @@ function baseChapter(chapter: string): string {
             <button onClick={() => { setPage(0); void loadBank(0); }}>Lọc</button>
             <label className="check"><input type="checkbox" checked={showAnswers} onChange={(e) => setShowAnswers(e.target.checked)} /> Hiện đáp án/lời giải</label>
           </section>
-          <p className="muted">Có {bankTotal} câu khớp bộ lọc. Trang {page + 1}. Đang xếp lần lượt: Bài → Mức → Dạng.</p>
+          <p className="muted" id="bank-list-start">Có {bankTotal} câu khớp bộ lọc. Trang {page + 1}. Đang xếp lần lượt: Bài → Mức → Dạng.</p>
           {bankGroups.map((g) => (
             <section className="bank-group" key={`${g.lesson}-${g.level}-${g.dang}`}>
               <h3>Bài: {g.lesson}</h3>
@@ -2378,8 +2384,8 @@ function baseChapter(chapter: string): string {
             </section>
           ))}
           <div className="pager no-print">
-            <button disabled={page <= 0} onClick={() => { const p = page - 1; setPage(p); void loadBank(p); }}>Trang trước</button>
-            <button disabled={(page + 1) * pageSize >= bankTotal} onClick={() => { const p = page + 1; setPage(p); void loadBank(p); }}>Trang sau</button>
+            <button disabled={page <= 0} onClick={() => { const p = page - 1; setPage(p); void loadBank(p).then(() => scrollToListStart('bank-list-start')); }}>Trang trước</button>
+            <button disabled={(page + 1) * pageSize >= bankTotal} onClick={() => { const p = page + 1; setPage(p); void loadBank(p).then(() => scrollToListStart('bank-list-start')); }}>Trang sau</button>
           </div>
         </main>
       )}
@@ -2420,9 +2426,9 @@ function baseChapter(chapter: string): string {
             <label>Mức độ<select value={englishLevel} onChange={(e) => { setEnglishLevel(e.target.value); setEnglishPage(0); }}><option value="">Tất cả</option><option>NB</option><option>TH</option><option>VD</option><option>VDC</option></select></label>
             <label>Tìm kiếm<input value={englishSearch} onChange={(e) => { setEnglishSearch(e.target.value); setEnglishPage(0); }} placeholder="probability, đạo hàm, Bayes..." /></label>
           </section>
-          <p className="muted">Có {englishTotal} câu khớp bộ lọc · Tổng kho Toán tiếng Anh: {englishTotalAll || englishTotal} câu · Trang {englishPage + 1}</p>
+          <p className="muted" id="english-list-start">Có {englishTotal} câu khớp bộ lọc · Tổng kho Toán tiếng Anh: {englishTotalAll || englishTotal} câu · Trang {englishPage + 1}</p>
           {englishMode === 'vocab' && (<>
-            <p className="muted">Từ vựng tiếng Anh bắt buộc phải nắm: {vocabTotal} mục · Đã nắm {vocabRows.filter((v) => mastered.has(v.id)).length}/{vocabRows.length} mục trang này · Trang {vocabPage + 1}</p>
+            <p className="muted" id="vocab-list-start">Từ vựng tiếng Anh bắt buộc phải nắm: {vocabTotal} mục · Đã nắm {vocabRows.filter((v) => mastered.has(v.id)).length}/{vocabRows.length} mục trang này · Trang {vocabPage + 1}</p>
             {vocabRows.map((v) => (
               <article className="card english-card" key={v.id}>
                 <p className="meta">Grade {v.grade} · Bài: {v.lesson_vi} ({v.lesson}) · Gặp trong {v.freq} câu</p>
@@ -2431,7 +2437,7 @@ function baseChapter(chapter: string): string {
               </article>
             ))}
             {vocabRows.length === 0 && <section className="notice">Chưa có từ vựng khớp bộ lọc.</section>}
-            <div className="pager no-print"><button disabled={vocabPage <= 0} onClick={() => { const pg = vocabPage - 1; setVocabPage(pg); void loadVocab(pg); }}>Trang trước</button><button disabled={(vocabPage + 1) * pageSize >= vocabTotal} onClick={() => { const pg = vocabPage + 1; setVocabPage(pg); void loadVocab(pg); }}>Trang sau</button></div>
+            <div className="pager no-print"><button disabled={vocabPage <= 0} onClick={() => { const pg = vocabPage - 1; setVocabPage(pg); void loadVocab(pg).then(() => scrollToListStart('vocab-list-start')); }}>Trang trước</button><button disabled={(vocabPage + 1) * pageSize >= vocabTotal} onClick={() => { const pg = vocabPage + 1; setVocabPage(pg); void loadVocab(pg).then(() => scrollToListStart('vocab-list-start')); }}>Trang sau</button></div>
           </>)}
           {englishMode === 'problems' && englishQuestions.map((p) => {
             const open = englishShowAllSolutions || englishOpenId === p.id;
@@ -2459,8 +2465,8 @@ function baseChapter(chapter: string): string {
           })}
           {englishMode === 'problems' && englishQuestions.length === 0 && <section className="notice">Chưa có câu khớp bộ lọc. Thầy đổi lớp/bài/dạng/mức hoặc xóa từ khóa tìm kiếm nhé.</section>}
           {englishMode === 'problems' && <div className="pager no-print">
-            <button disabled={englishPage <= 0} onClick={() => { const pg = englishPage - 1; setEnglishPage(pg); void loadEnglish(pg); }}>Trang trước</button>
-            <button disabled={(englishPage + 1) * pageSize >= englishTotal} onClick={() => { const pg = englishPage + 1; setEnglishPage(pg); void loadEnglish(pg); }}>Trang sau</button>
+            <button disabled={englishPage <= 0} onClick={() => { const pg = englishPage - 1; setEnglishPage(pg); void loadEnglish(pg).then(() => scrollToListStart('english-list-start')); }}>Trang trước</button>
+            <button disabled={(englishPage + 1) * pageSize >= englishTotal} onClick={() => { const pg = englishPage + 1; setEnglishPage(pg); void loadEnglish(pg).then(() => scrollToListStart('english-list-start')); }}>Trang sau</button>
           </div>}
         </main>
       )}
