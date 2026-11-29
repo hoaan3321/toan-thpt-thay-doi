@@ -1156,9 +1156,9 @@ export default function App() {
       const byGrade: Record<string, number> = {};
       const byLevel: Record<string, number> = {};
       const byType: Record<string, number> = {};
-      for (const g of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]) byGrade[g] = await supabaseCount('questions', eqParams({ grade: g }));
-      for (const l of LEVELS) byLevel[l] = await supabaseCount('questions', eqParams({ level: l }));
-      for (const q of QTYPES) byType[q] = await supabaseCount('questions', eqParams({ qtype: q }));
+      await Promise.all([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(async (g) => { byGrade[g] = await supabaseCount('questions', eqParams({ grade: g })); }));
+      await Promise.all(LEVELS.map(async (l) => { byLevel[l] = await supabaseCount('questions', eqParams({ level: l })); }));
+      await Promise.all(QTYPES.map(async (q) => { byType[q] = await supabaseCount('questions', eqParams({ qtype: q })); }));
       setOverview({ total, theory: theoryTotal, byGrade, byLevel, byType });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -1479,39 +1479,36 @@ function baseChapter(chapter: string): string {
   }
 
   async function loadScopedPool(): Promise<Question[]> {
+    const lessonTitles = scopeMode === 'lesson'
+      ? [...new Set(selectedLessons.map((l) => lessonTitle(l)).filter(Boolean))]
+      : scopeMode === 'chapter'
+        ? [...new Set(scopeLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).map((l) => lessonTitle(l.name)).filter(Boolean))]
+        : [];
+    const cellNeed = (l: Level) => Math.max(300, levelNeed[l] * numCodes * 2);
     if (examLang === 'en') {
-      const ep = eqParams({ grade: mGrade });
-      ep.set('select', '*'); ep.set('order', 'id.asc');
-      const erows: EnglishQuestion[] = [];
-      for (let offset = 0; ; offset += 1000) {
-        const pp = new URLSearchParams(ep); pp.set('limit', '1000'); pp.set('offset', String(offset));
-        const rows = await supabaseGet<EnglishQuestion[]>('english_questions', pp, true);
-        erows.push(...rows);
-        if (rows.length < 1000) break;
-      }
-      let pool = erows;
-      if (scopeMode === 'lesson') { const titles = new Set(selectedLessons.map((l) => lessonTitle(l))); pool = pool.filter((q) => titles.has(q.lesson_vi)); }
-      if (scopeMode === 'chapter') { const titles = new Set(scopeLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).map((l) => lessonTitle(l.name))); pool = pool.filter((q) => titles.has(q.lesson_vi)); }
-      return pool.map((q) => ({ id: 900000000 + q.id, grade: q.grade, chapter: q.lesson_vi, lesson: q.lesson_vi, dang: q.dang, level: q.level as Level, qtype: q.qtype, content: q.problem, options: q.options ?? [], correct: q.answer, explanation: q.solution_en, points: 0 }));
+      const cells = await Promise.all(LEVELS.flatMap((l) => QTYPES.map(async (qt) => {
+        const p = eqParams({ grade: mGrade, level: l, qtype: qt });
+        if (lessonTitles.length) p.set('lesson_vi', `in.(${lessonTitles.map((t) => `"${t.replace(/"/g, '')}"`).join(',')})`);
+        const total = await supabaseCount('english_questions', p, true);
+        const need = Math.min(total, cellNeed(l));
+        if (!need) return [] as EnglishQuestion[];
+        p.set('select', '*'); p.set('order', 'id.asc'); p.set('limit', String(need));
+        p.set('offset', String(total > need ? Math.floor(Math.random() * (total - need)) : 0));
+        return supabaseGet<EnglishQuestion[]>('english_questions', p, true);
+      })));
+      return cells.flat().map((q) => ({ id: 900000000 + q.id, grade: q.grade, chapter: q.lesson_vi, lesson: q.lesson_vi, dang: q.dang, level: q.level as Level, qtype: q.qtype, content: q.problem, options: q.options ?? [], correct: q.answer, explanation: q.solution_en, points: 0 }));
     }
-    const p = eqParams({ grade: mGrade });
-    p.set('select', '*');
-    p.set('order', 'id.asc');
-    const all: Question[] = [];
-    const limit = 1000;
-    for (let offset = 0; ; offset += limit) {
-      const pp = new URLSearchParams(p);
-      pp.set('limit', String(limit));
-      pp.set('offset', String(offset));
-      const rows = await supabaseGet<Question[]>('questions', pp);
-      all.push(...rows);
-      if (rows.length < limit) break;
-    }
-    if (scopeMode === 'chapter') return all.filter((q) => selectedChapters.includes(baseChapter(q.chapter)) && !excludedLessons.includes(`${baseChapter(q.chapter)} — ${(q.lesson ?? '').trim() || lessonTitle(q.chapter)}`));
-    if (scopeMode === 'lesson') {
-      return all.filter((q) => selectedLessons.some((l) => baseChapter(q.chapter) === baseChapter(l) && ((q.lesson ?? '').trim() === lessonTitle(l) || lessonKey(q.chapter) === lessonKey(l))));
-    }
-    return all;
+    const cells = await Promise.all(LEVELS.flatMap((l) => QTYPES.map(async (qt) => {
+      const p = eqParams({ grade: mGrade, level: l, qtype: qt });
+      if (lessonTitles.length) p.set('lesson', `in.(${lessonTitles.map((t) => `"${t.replace(/"/g, '')}"`).join(',')})`);
+      const total = await supabaseCount('questions', p);
+      const need = Math.min(total, cellNeed(l));
+      if (!need) return [] as Question[];
+      p.set('select', '*'); p.set('order', 'id.asc'); p.set('limit', String(need));
+      p.set('offset', String(total > need ? Math.floor(Math.random() * (total - need)) : 0));
+      return supabaseGet<Question[]>('questions', p);
+    })));
+    return cells.flat();
   }
 
   async function saveExamCodes(codes: GeneratedCode[], assignNow = false, auto = false): Promise<ExamRecord | null> {
@@ -1572,7 +1569,7 @@ function baseChapter(chapter: string): string {
       const buckets = {} as Record<Level, Record<QType, Question[]>>;
       for (const l of LEVELS) {
         buckets[l] = {} as Record<QType, Question[]>;
-        for (const q of QTYPES) buckets[l][q] = shuffle(pool.filter((x) => x.level === l && x.qtype === q));
+        for (const q of QTYPES) buckets[l][q] = shuffle(pool.filter((x) => x.level === l && x.qtype === q && x.content?.trim() && x.correct?.trim() && (q !== 'single' || (x.options?.length ?? 0) >= 2)));
       }
       const codes: GeneratedCode[] = [];
       for (let c = 1; c <= numCodes; c++) {

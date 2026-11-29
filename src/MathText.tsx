@@ -81,7 +81,13 @@ function renderMath(tex: string, displayMode: boolean): string {
 }
 
 function normalizeTexText(input: string): string {
-  let text = input
+  let text = input;
+  const dollarCount = (text.match(/\$/g) ?? []).length;
+  if (dollarCount % 2 === 1) {
+    const last = text.lastIndexOf('$');
+    text = text.slice(0, last) + text.slice(last + 1);
+  }
+  text = text
     .replace(/\u0007/g, '\\a')
     .replace(/\u0008/g, '\\b')
     .replace(/\u000b/g, '\\v')
