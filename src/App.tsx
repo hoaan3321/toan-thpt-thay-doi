@@ -677,7 +677,8 @@ export default function App() {
   const [examLang, setExamLang] = useState<'vi' | 'en'>('vi');
   const en = examLang === 'en';
   const partLabelOf = (qt: QType) => (en ? QTYPE_LABEL_EN[qt] : QTYPE_LABEL[qt]);
-  const [scopeMode, setScopeMode] = useState<'all' | 'chapter' | 'lesson'>('all');
+  const [scopeMode, setScopeMode] = useState<'all' | 'chapter' | 'lesson'>('lesson');
+  const [lessonSearch, setLessonSearch] = useState('');
   const [mChapter, setMChapter] = useState('');
   const [mLesson, setMLesson] = useState('');
   const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
@@ -1470,8 +1471,8 @@ function baseChapter(chapter: string): string {
       setScopeLessons(lessons);
       if (!mChapter && chapters[0]) setMChapter(chapters[0].name);
       if (!mLesson && lessons[0]) setMLesson(lessons[0].name);
-      setSelectedChapters((prev) => prev.length ? prev.filter((c) => chapters.some((x) => x.name === c)) : (chapters[0] ? [chapters[0].name] : []));
-      setSelectedLessons((prev) => prev.length ? prev.filter((l) => lessons.some((x) => x.name === l)) : (lessons[0] ? [lessons[0].name] : []));
+      setSelectedChapters((prev) => prev.length ? prev.filter((c) => chapters.some((x) => x.name === c)) : chapters.map((c) => c.name));
+      setSelectedLessons((prev) => prev.length ? prev.filter((l) => lessons.some((x) => x.name === l)) : lessons.map((l) => l.name));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -2476,10 +2477,51 @@ function baseChapter(chapter: string): string {
           <h2>Tạo đề theo ma trận</h2>
           <div className="filters">
             <label>Ngôn ngữ đề<select value={examLang} onChange={(e) => { const v = e.target.value as 'vi' | 'en'; setExamLang(v); if (v === 'en' && (examTitle === 'Đề Toán THPT' || /^Đề Toán lớp/.test(examTitle))) setExamTitle(`Grade ${mGrade} Math Exam`); if (v === 'vi' && /^Grade \d+ Math Exam$/.test(examTitle)) setExamTitle('Đề Toán THPT'); }}><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option></select></label>
-            <label>Lớp<select value={mGrade} onChange={(e) => { setMGrade(Number(e.target.value)); setMChapter(''); setMLesson(''); setSelectedChapters([]); setSelectedLessons([]); setExcludedLessons([]); }}>{levelGrades.map((g) => <option key={g} value={g}>{gradeLabel(g)}</option>)}</select></label>
-            <label>Phạm vi<select value={scopeMode} onChange={(e) => setScopeMode(e.target.value as 'all' | 'chapter' | 'lesson')}><option value="all">Toàn khối</option><option value="chapter">Theo chương</option><option value="lesson">Theo bài</option></select></label>
-            {scopeMode === 'chapter' && <div className="scope-checks"><strong>Tích chương, rồi tích/bỏ từng bài trong chương ({scopeLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).length} bài đang chọn)</strong><div className="filters"><button type="button" onClick={() => { setSelectedChapters(scopeChapters.map((c) => c.name)); setExcludedLessons([]); }}>Chọn tất cả chương và bài</button><button type="button" onClick={() => { setSelectedChapters([]); setExcludedLessons([]); }}>Bỏ chọn</button></div>{scopeChapters.length === 0 && <span className="muted">Đang tải danh sách chương…</span>}{scopeChapters.map((c) => { const chapterLessons = scopeLessons.filter((l) => baseChapter(l.name) === c.name); const chapterOn = selectedChapters.includes(c.name); return (<div key={c.name} className="scope-chapter"><label><input type="checkbox" checked={chapterOn} onChange={(e) => setSelectedChapters(e.target.checked ? [...selectedChapters, c.name] : selectedChapters.filter((x) => x !== c.name))} /> <strong>{c.name}</strong> ({c.count} câu)</label>{chapterOn && <div className="scope-lessons">{chapterLessons.map((l) => <label key={l.name}><input type="checkbox" checked={!excludedLessons.includes(l.name)} onChange={(e) => setExcludedLessons(e.target.checked ? excludedLessons.filter((x) => x !== l.name) : [...excludedLessons, l.name])} /> {lessonTitle(l.name) || l.name} ({l.count} câu)</label>)}</div>}</div>); })}</div>}
-            {scopeMode === 'lesson' && <div className="scope-checks"><strong>Tích nhiều bài cần kiểm tra ({selectedLessons.length}/{scopeLessons.length})</strong><div className="filters"><button type="button" onClick={() => setSelectedLessons(scopeLessons.map((l) => l.name))}>Chọn tất cả bài</button><button type="button" onClick={() => setSelectedLessons([])}>Bỏ chọn</button></div>{scopeLessons.length === 0 && <span className="muted">Đang tải danh sách bài…</span>}{scopeLessons.map((l) => <label key={l.name}><input type="checkbox" checked={selectedLessons.includes(l.name)} onChange={(e) => setSelectedLessons(e.target.checked ? [...selectedLessons, l.name] : selectedLessons.filter((x) => x !== l.name))} /> {l.name} ({l.count} câu)</label>)}</div>}
+            <div className="grade-pick"><span className="grade-pick-label">Lớp</span><div className="grade-pick-row">{levelGrades.map((g) => <button key={g} type="button" className={mGrade === g ? 'active' : ''} onClick={() => { setMGrade(g); setMChapter(''); setMLesson(''); setSelectedChapters([]); setSelectedLessons([]); setExcludedLessons([]); setLessonSearch(''); }}>{gradeLabel(g)}</button>)}</div></div>
+            <section className="scope-panel">
+              <div className="scope-head">
+                <strong>Phạm vi kiểm tra</strong>
+                <span className="muted">{(SCHOOL_LEVELS.find((l) => l.key === schoolLevel) ?? SCHOOL_LEVELS[2]).label} · {gradeLabel(mGrade)}</span>
+              </div>
+              <div className="scope-modes" role="tablist" aria-label="Phạm vi">
+                <button type="button" className={scopeMode === 'lesson' ? 'active' : ''} onClick={() => setScopeMode('lesson')}>Theo bài (chọn nhiều bài)</button>
+                <button type="button" className={scopeMode === 'chapter' ? 'active' : ''} onClick={() => setScopeMode('chapter')}>Theo chương</button>
+                <button type="button" className={scopeMode === 'all' ? 'active' : ''} onClick={() => setScopeMode('all')}>Toàn khối</button>
+              </div>
+              {(() => {
+                const displayLessons = scopeLessons.length ? scopeLessons : (ENGLISH_LESSONS[mGrade] ?? []).map((name) => ({ name: `Toán ${mGrade} KNTT — ${name}`, base: `Toán ${mGrade} KNTT`, count: 0 }));
+                const q = lessonSearch.trim().toLowerCase();
+                const shownLessons = q ? displayLessons.filter((l) => l.name.toLowerCase().includes(q)) : displayLessons;
+                const selectedCount = scopeMode === 'lesson' ? displayLessons.filter((l) => selectedLessons.includes(l.name)).reduce((a, l) => a + l.count, 0) : scopeMode === 'chapter' ? displayLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).reduce((a, l) => a + l.count, 0) : displayLessons.reduce((a, l) => a + l.count, 0);
+                const selectedLessonN = scopeMode === 'lesson' ? displayLessons.filter((l) => selectedLessons.includes(l.name)).length : scopeMode === 'chapter' ? displayLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).length : displayLessons.length;
+                return (<>
+                  <p className="scope-summary">Đã chọn <strong>{selectedLessonN}/{displayLessons.length} bài</strong>{selectedCount > 0 ? <> · <strong>{selectedCount.toLocaleString('vi-VN')} câu</strong> trong phạm vi</> : null}</p>
+                  {scopeMode === 'lesson' && (<>
+                    <div className="scope-tools">
+                      <input value={lessonSearch} onChange={(e) => setLessonSearch(e.target.value)} placeholder="Tìm bài…" aria-label="Tìm bài" />
+                      <button type="button" onClick={() => setSelectedLessons(displayLessons.map((l) => l.name))}>Chọn tất cả bài</button>
+                      <button type="button" onClick={() => setSelectedLessons([])}>Bỏ chọn</button>
+                    </div>
+                    {displayLessons.length === 0 && <span className="muted">Đang tải danh sách bài…</span>}
+                    <div className="lesson-grid">
+                      {shownLessons.map((l) => { const on = selectedLessons.includes(l.name); return (<label key={l.name} className={`lesson-chip ${on ? 'on' : ''}`}><input type="checkbox" checked={on} onChange={(e) => setSelectedLessons(e.target.checked ? [...selectedLessons, l.name] : selectedLessons.filter((x) => x !== l.name))} /><span>{lessonTitle(l.name) || l.name}</span>{l.count > 0 && <small>{l.count.toLocaleString('vi-VN')} câu</small>}</label>); })}
+                    </div>
+                    {shownLessons.length === 0 && displayLessons.length > 0 && <span className="muted">Không có bài khớp từ khóa.</span>}
+                  </>)}
+                  {scopeMode === 'chapter' && (<>
+                    <div className="scope-tools">
+                      <button type="button" onClick={() => { setSelectedChapters(scopeChapters.map((c) => c.name)); setExcludedLessons([]); }}>Chọn tất cả chương và bài</button>
+                      <button type="button" onClick={() => { setSelectedChapters([]); setExcludedLessons([]); }}>Bỏ chọn</button>
+                    </div>
+                    {scopeChapters.length === 0 && <span className="muted">Đang tải danh sách chương…</span>}
+                    <div className="chapter-grid">
+                      {scopeChapters.map((c) => { const chapterLessons = displayLessons.filter((l) => baseChapter(l.name) === c.name); const chapterOn = selectedChapters.includes(c.name); return (<div key={c.name} className="scope-chapter"><label className={`lesson-chip ${chapterOn ? 'on' : ''}`}><input type="checkbox" checked={chapterOn} onChange={(e) => setSelectedChapters(e.target.checked ? [...selectedChapters, c.name] : selectedChapters.filter((x) => x !== c.name))} /><span><strong>{c.name}</strong></span><small>{c.count.toLocaleString('vi-VN')} câu</small></label>{chapterOn && <div className="scope-lessons">{chapterLessons.map((l) => <label key={l.name}><input type="checkbox" checked={!excludedLessons.includes(l.name)} onChange={(e) => setExcludedLessons(e.target.checked ? excludedLessons.filter((x) => x !== l.name) : [...excludedLessons, l.name])} /> {lessonTitle(l.name) || l.name} ({l.count} câu)</label>)}</div>}</div>); })}
+                    </div>
+                  </>)}
+                  {scopeMode === 'all' && <p className="muted">Đề lấy câu từ toàn bộ {gradeLabel(mGrade)} ({displayLessons.length} bài).</p>}
+                </>);
+              })()}
+            </section>
             <label>Số mã đề<input type="number" min={1} max={50} value={numCodes} onChange={(e) => setNumCodes(Math.max(1, Math.min(50, Number(e.target.value))))} /></label>
           </div>
           <h3>Số câu theo mức</h3>

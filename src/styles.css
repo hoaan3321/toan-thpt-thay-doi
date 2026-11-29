@@ -398,3 +398,21 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .level-tabs button.active { background: linear-gradient(135deg, #4f46e5, #06b6d4); color: #fff; border-color: transparent; }
 
 #bank-list-start, #english-list-start, #vocab-list-start { scroll-margin-top: 96px; }
+
+.grade-pick { display: flex; flex-direction: column; gap: 6px; }
+.grade-pick-label { font-weight: 600; font-size: 14px; }
+.grade-pick-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.grade-pick-row button, .scope-modes button { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; cursor: pointer; }
+.grade-pick-row button.active, .scope-modes button.active { background: linear-gradient(135deg, #4f46e5, #06b6d4); color: #fff; border-color: transparent; }
+.scope-panel { flex: 1 1 100%; border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
+.scope-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; justify-content: space-between; }
+.scope-modes { display: flex; flex-wrap: wrap; gap: 6px; }
+.scope-summary { margin: 0; }
+.scope-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.scope-tools input { flex: 1 1 180px; }
+.lesson-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; max-height: 320px; overflow: auto; }
+.lesson-chip { display: flex; align-items: flex-start; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--surface); cursor: pointer; font-weight: 500; }
+.lesson-chip.on { border-color: #4f46e5; background: rgba(79, 70, 229, .08); }
+.lesson-chip small { margin-left: auto; white-space: nowrap; color: var(--muted, #64748b); }
+.lesson-chip input { margin-top: 3px; accent-color: var(--primary); }
+.chapter-grid { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow: auto; }
