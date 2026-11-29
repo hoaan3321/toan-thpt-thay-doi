@@ -61,6 +61,7 @@ interface Profile {
   referral_code?: string | null;
   referred_by?: string | null;
   referral_count?: number;
+  last_ip?: string | null;
 }
 
 interface EnglishVocabulary { id: string; grade: number; lesson: string; lesson_vi: string; term: string; meaning: string; freq: number; ipa?: string; }
@@ -2316,6 +2317,11 @@ function baseChapter(chapter: string): string {
     const pending = localStorage.getItem('toan-thpt-referral-code');
     if (pending) void applyReferralCode(pending);
   }, [profile?.user_id, profile?.referred_by]);
+
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    void supabaseRpc('record_client_ip', {}, true).catch(() => undefined);
+  }, [session?.user?.id]);
   useEffect(() => { if (session && canTeach) void loadTeacherData(); }, [session, canTeach]);
   useEffect(() => { if ((tab === 'admin' || tab === 'users' || tab === 'payment') && isAdmin) void loadProfiles(); }, [tab, isAdmin]);
   useEffect(() => { if (tab === 'payment') { void loadPaymentRequests(); void loadPaymentSettings(); } }, [tab, session, isAdmin]);
@@ -3244,7 +3250,7 @@ function baseChapter(chapter: string): string {
             return (
             <section className="card" key={pr.user_id}>
               <p><strong>{pr.email}</strong> · {pr.role === 'admin' ? 'Quản trị' : pr.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}</p>
-              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'} · Mã giới thiệu: {pr.referral_code ?? '—'} · Đã giới thiệu {pr.referral_count ?? 0} người</p>
+              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'} · Mã giới thiệu: {pr.referral_code ?? '—'} · Đã giới thiệu {pr.referral_count ?? 0} người · IP gần nhất: {pr.last_ip ?? '—'}</p>
               {pr.role !== 'admin' && <div className="filters">
                 <button onClick={() => void updateProfile(pr.user_id, { full_access: !pr.full_access })}>{pr.full_access ? 'Thu hồi full vĩnh viễn' : 'Cấp full vĩnh viễn'}</button>
                 <button onClick={() => void updateProfile(pr.user_id, { english_access: !pr.english_access, english_requested: false })}>{pr.english_access ? 'Thu hồi tiếng Anh' : 'Cấp tiếng Anh'}</button>
