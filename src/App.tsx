@@ -100,8 +100,8 @@ interface PaymentTransaction {
 
 const OFFICIAL_PRICE_START = new Date('2026-12-25T00:00:00+07:00').getTime();
 const PAYMENT_PACKAGES = [
-  { days: 7, amount: 49000, officialAmount: 39000, label: 'Gói 7 ngày', desc: 'Gia hạn full tính năng trong 7 ngày.' },
-  { days: 30, amount: 99000, officialAmount: 79000, label: 'Gói 30 ngày', desc: 'Gia hạn full tính năng trong 30 ngày, tiết kiệm hơn gói 7 ngày.' },
+  { days: 7, amount: 49000, officialAmount: 79000, label: 'Gói 7 ngày', desc: 'Gia hạn full tính năng trong 7 ngày.' },
+  { days: 30, amount: 99000, officialAmount: 160000, label: 'Gói 30 ngày', desc: 'Gia hạn full tính năng trong 30 ngày, tiết kiệm hơn gói 7 ngày.' },
 ];
 
 function paymentPackagePrice(pack: (typeof PAYMENT_PACKAGES)[number], now = Date.now()) {
@@ -109,7 +109,7 @@ function paymentPackagePrice(pack: (typeof PAYMENT_PACKAGES)[number], now = Date
 }
 
 function paymentDiscountPercent(pack: (typeof PAYMENT_PACKAGES)[number]) {
-  return Math.round((1 - pack.officialAmount / pack.amount) * 100);
+  return Math.round((1 - pack.amount / pack.officialAmount) * 100);
 }
 
 interface PaymentSettings {
@@ -3327,7 +3327,7 @@ function baseChapter(chapter: string): string {
             <p className="muted">Tài khoản mới được dùng thử 3 ngày full tính năng. Hết hạn, bạn chọn gói gia hạn để tiếp tục dùng full tính năng. Sau khi đăng nhập và tạo giao dịch, app tự kiểm tra thanh toán mỗi 10 giây; khi thanh toán hoàn thành, full tính năng tự động mở ngay và hệ thống ghi sổ giao dịch.</p>
             {session ? <p><strong>{session.user?.email}</strong> · {isAdmin ? 'Quản trị toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Đang dùng full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản đang giới hạn'}</p> : <p className="notice">Bạn đăng nhập hoặc tạo tài khoản trước, sau đó chọn gói gia hạn tại đây.</p>}
             <section className="notice">
-              <strong>Giảm giá gói chính thức từ 25/12:</strong> Gói 30 ngày còn <strong>79.000đ</strong> (giảm 20.000đ), Gói 7 ngày còn <strong>39.000đ</strong> (giảm 10.000đ). Từ 25/12, app tự áp giá giảm khi tạo giao dịch.
+              <strong>Hiện đang giảm giá:</strong> Gói 7 ngày <strong>49.000đ</strong> và Gói 30 ngày <strong>99.000đ</strong>, cùng giảm khoảng <strong>38%</strong> so với giá chính thức. Từ 25/12, giá chính thức là Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>160.000đ</strong>; app tự áp giá chính thức khi tạo giao dịch.
             </section>
             <div className="grid">
               {PAYMENT_PACKAGES.map((pack) => {
@@ -3339,7 +3339,7 @@ function baseChapter(chapter: string): string {
                 <article className={`card package-card ${paymentPackage === pack.days ? 'selected' : ''}`} key={pack.days}>
                   <h3>{pack.label}</h3>
                   <p className="big">{price.toLocaleString('vi-VN')}đ</p>
-                  {officialActive ? <p className="meta"><s>{pack.amount.toLocaleString('vi-VN')}đ</s> · Giảm {paymentDiscountPercent(pack)}% · Tiết kiệm {(pack.amount - pack.officialAmount).toLocaleString('vi-VN')}đ</p> : <p className="meta">Từ 25/12: {pack.officialAmount.toLocaleString('vi-VN')}đ · Giảm {paymentDiscountPercent(pack)}% · Tiết kiệm {(pack.amount - pack.officialAmount).toLocaleString('vi-VN')}đ</p>}
+                  {officialActive ? <p className="meta">Giá chính thức từ 25/12</p> : <p className="meta">Đang giảm {paymentDiscountPercent(pack)}% · Tiết kiệm {(pack.officialAmount - pack.amount).toLocaleString('vi-VN')}đ · Giá chính thức từ 25/12: {pack.officialAmount.toLocaleString('vi-VN')}đ</p>}
                   <p className="muted">{pack.desc}</p>
                   <p className="meta">≈ {Math.round(price / pack.days).toLocaleString('vi-VN')}đ/ngày{pack.days > 7 ? ` · Tiết kiệm ${savings.toLocaleString('vi-VN')}đ so với mua bằng gói tuần` : ''}</p>
                   <button className={paymentPackage === pack.days ? 'primary' : ''} onClick={() => setPaymentPackage(pack.days)}>{paymentPackage === pack.days ? 'Đang chọn' : 'Chọn gói này'}</button>
