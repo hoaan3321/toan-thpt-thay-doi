@@ -861,6 +861,10 @@ export default function App() {
   const hasFull = Boolean(isAdmin || profile?.full_access || hasTimedFull);
   const hasEnglish = Boolean(profile?.english_access || hasFull);
   const canTeach = Boolean(isTeacher && hasFull);
+  const isFreeLimited = Boolean(session && profile && !hasFull);
+  const FREE_LOCKED_TABS: Tab[] = ['bank', 'matrix', 'created', 'print', 'admin', 'assign', 'results', 'games'];
+  const isTabLockedForFree = (next: Tab) => isFreeLimited && (FREE_LOCKED_TABS.includes(next) || (next === 'practice' && !hasEnglish));
+  const currentTabLockedForFree = isTabLockedForFree(tab);
 
   async function loadProfile() {
     if (!isSupabaseConfigured || !session?.user?.id) { setProfile(null); return; }
@@ -1317,6 +1321,7 @@ export default function App() {
   async function startPractice() {
     setLoading(true); setError(''); setPracticeChecked(false); setPracticeAnswers({}); setPracticeSeconds(0); setPracticeWrongOnly(false);
     try {
+      if (isFreeLimited && practiceMode === 'vi') { setError('Bản miễn phí đã hết thời gian dùng thử nên không xem được phần Tự luyện tiếng Việt. Bạn gia hạn để mở full tính năng nhé.'); return; }
       if (practiceMode === 'en' && !hasEnglish) { setError('Toán tiếng Anh cần full tính năng còn hạn hoặc được quản trị cấp quyền.'); return; }
       const table = practiceMode === 'en' ? 'english_questions' : 'questions';
       const p = eqParams({ grade: practiceGrade, qtype: 'single', level: practiceLevel || undefined, ...(practiceMode === 'en' ? { lesson_vi: practiceLesson || undefined } : { lesson: practiceLesson || undefined }) });
@@ -2321,11 +2326,11 @@ function baseChapter(chapter: string): string {
   }
 
   useEffect(() => { void loadOverview(); }, []);
-  useEffect(() => { if (tab === 'bank') void loadBank(0); }, [tab]);
+  useEffect(() => { if (tab === 'bank' && hasFull) void loadBank(0); }, [tab, hasFull]);
   useEffect(() => { if (tab === 'theory') void loadTheory(); }, [tab, theoryGrade]);
   useEffect(() => { if (tab === 'english' && hasEnglish && englishMode === 'problems') { setEnglishPage(0); void loadEnglish(0); } }, [tab, englishParams, hasEnglish, englishMode]);
   useEffect(() => { if (tab === 'english' && hasEnglish && englishMode === 'vocab') { setVocabPage(0); void loadVocab(0); } }, [tab, hasEnglish, englishMode, englishGrade, englishLesson, englishSearch]);
-  useEffect(() => { if (tab === 'english') void loadEnglishDangs(); }, [tab, englishGrade, englishLesson]);
+  useEffect(() => { if (tab === 'english' && hasEnglish) void loadEnglishDangs(); }, [tab, englishGrade, englishLesson, hasEnglish]);
   useEffect(() => { const h = new URLSearchParams(window.location.hash.replace(/^#/, '')); if (h.get('type') === 'recovery' && h.get('access_token')) { setRecoveryToken(h.get('access_token') ?? ''); setMatrixMsg('Nhập mật khẩu mới rồi bấm Đặt mật khẩu mới nhé.'); } }, []);
   useEffect(() => {
     if (!session) return;
@@ -2369,8 +2374,8 @@ function baseChapter(chapter: string): string {
   useEffect(() => { if ((tab === 'admin' || tab === 'users' || tab === 'payment') && isAdmin) void loadProfiles(); }, [tab, isAdmin]);
   useEffect(() => { if (tab === 'payment') { void loadPaymentRequests(); void loadPaymentSettings(); } }, [tab, session, isAdmin]);
   useEffect(() => { if (tab !== 'payment' || !session) return; const t = window.setInterval(() => { void loadPaymentRequests(); }, 10000); return () => window.clearInterval(t); }, [tab, session, isAdmin]);
-  useEffect(() => { if (tab === 'results' && session) void loadSubmissions(); }, [tab, session]);
-  useEffect(() => { if (tab === 'matrix') void loadScopes(); }, [tab, mGrade]);
+  useEffect(() => { if (tab === 'results' && session && hasFull) void loadSubmissions(); }, [tab, session, hasFull]);
+  useEffect(() => { if (tab === 'matrix' && hasFull) void loadScopes(); }, [tab, mGrade, hasFull]);
   useEffect(() => {
     fetch('/api/ai-chat').then((r) => r.json()).then((d) => { setAiModels(Array.isArray(d.models) ? d.models : []); setAiStatus(d.enabled ? `AI đã bật · ${(d.models || []).length} mô hình miễn phí` : 'AI chưa bật: đặt GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel'); }).catch(() => setAiStatus('AI chưa bật'));
   }, []);
@@ -2505,7 +2510,7 @@ function baseChapter(chapter: string): string {
             ) : session ? (
               <div className="account-info">
                 <strong>{isAdmin ? 'Quản trị' : profile?.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}: {session.user?.email ?? 'đã đăng nhập'}</strong>
-                <span>{isAdmin ? 'Toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản giới hạn — liên hệ quản trị để cấp quyền'}</span>
+                <span>{isAdmin ? 'Toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Bản miễn phí: một số mục đã khóa — gia hạn để mở full tính năng'}</span>
                 {profile?.referral_code && <span>Mã giới thiệu của bạn: <strong>{profile.referral_code}</strong> · Đã giới thiệu {profile.referral_count ?? 0} người (mỗi lượt đúng mã: bạn và bạn của bạn đều được thêm 3 ngày full)</span>}
                 {profile && !profile.referred_by && <div className="filters"><label>Mã giới thiệu<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã của người giới thiệu" /></label><button onClick={() => void applyReferralCode(referralInput)}>Áp dụng mã</button></div>}
                 {referralMsg && <span>{referralMsg}</span>}
@@ -2527,10 +2532,10 @@ function baseChapter(chapter: string): string {
       </header>
         {(
           <nav className={`app-nav mobile-menu ${showMobileMenu ? 'open' : ''}`} aria-label="Menu chức năng">
-            <section><h3>Đề thi & câu hỏi</h3><button className={tab === 'matrix' ? 'active' : 'hot'} onClick={() => goTab('matrix')}>Tạo đề theo ma trận</button><button className={tab === 'created' ? 'active' : ''} onClick={() => goTab('created')}>Đề đã tạo</button><button className={tab === 'bank' ? 'active' : ''} onClick={() => goTab('bank')}>Ngân hàng câu hỏi</button><button className={tab === 'print' ? 'active' : ''} onClick={() => goTab('print')}>In đề / đáp án</button><button className={tab === 'admin' ? 'active' : ''} onClick={() => goTab('admin')}>Quản trị câu hỏi</button></section>
-            <section><h3>Lớp học & kết quả</h3><button className={tab === 'assign' ? 'active' : ''} onClick={() => goTab('assign')}>Lớp học & giao bài</button><button className={tab === 'take' ? 'active' : ''} onClick={() => goTab('take')}>Học sinh làm bài</button><button className={tab === 'results' ? 'active' : ''} onClick={() => goTab('results')}>Kết quả / Thống kê</button><button className={tab === 'payment' ? 'active' : ''} onClick={() => goTab('payment')}>Thanh toán / gia hạn</button><button className={tab === 'referral' ? 'active' : ''} onClick={() => goTab('referral')}>Giới thiệu người dùng</button>{isAdmin && <button className={tab === 'users' ? 'active' : ''} onClick={() => goTab('users')}>Quản lý người dùng</button>}</section>
-            <section><h3>Dạy học & học liệu</h3><button className={tab === 'theory' ? 'active' : ''} onClick={() => goTab('theory')}>Lý thuyết</button><button className={tab === 'english' ? 'active' : ''} onClick={() => goTab('english')}>Toán tiếng Anh</button><button className={tab === 'practice' ? 'active' : ''} onClick={() => goTab('practice')}>Tự luyện</button><button className={tab === 'news' ? 'active' : ''} onClick={() => goTab('news')}>Tin giáo dục</button></section>
-            <section><h3>Trò chơi ôn tập</h3><button className={tab === 'games' ? 'active' : ''} onClick={() => goTab('games')}>Trò chơi 3D</button></section>
+            {!isFreeLimited && <section><h3>Đề thi & câu hỏi</h3><button className={tab === 'matrix' ? 'active' : 'hot'} onClick={() => goTab('matrix')}>Tạo đề theo ma trận</button><button className={tab === 'created' ? 'active' : ''} onClick={() => goTab('created')}>Đề đã tạo</button><button className={tab === 'bank' ? 'active' : ''} onClick={() => goTab('bank')}>Ngân hàng câu hỏi</button><button className={tab === 'print' ? 'active' : ''} onClick={() => goTab('print')}>In đề / đáp án</button><button className={tab === 'admin' ? 'active' : ''} onClick={() => goTab('admin')}>Quản trị câu hỏi</button></section>}
+            <section><h3>Lớp học & kết quả</h3>{!isFreeLimited && <button className={tab === 'assign' ? 'active' : ''} onClick={() => goTab('assign')}>Lớp học & giao bài</button>}<button className={tab === 'take' ? 'active' : ''} onClick={() => goTab('take')}>Học sinh làm bài</button>{!isFreeLimited && <button className={tab === 'results' ? 'active' : ''} onClick={() => goTab('results')}>Kết quả / Thống kê</button>}<button className={tab === 'payment' ? 'active' : ''} onClick={() => goTab('payment')}>Thanh toán / gia hạn</button><button className={tab === 'referral' ? 'active' : ''} onClick={() => goTab('referral')}>Giới thiệu người dùng</button>{isAdmin && <button className={tab === 'users' ? 'active' : ''} onClick={() => goTab('users')}>Quản lý người dùng</button>}</section>
+            <section><h3>Dạy học & học liệu</h3><button className={tab === 'theory' ? 'active' : ''} onClick={() => goTab('theory')}>Lý thuyết</button><button className={tab === 'english' ? 'active' : ''} onClick={() => goTab('english')}>Toán tiếng Anh</button>{!isTabLockedForFree('practice') && <button className={tab === 'practice' ? 'active' : ''} onClick={() => goTab('practice')}>Tự luyện</button>}<button className={tab === 'news' ? 'active' : ''} onClick={() => goTab('news')}>Tin giáo dục</button></section>
+            {!isFreeLimited && <section><h3>Trò chơi ôn tập</h3><button className={tab === 'games' ? 'active' : ''} onClick={() => goTab('games')}>Trò chơi 3D</button></section>}
           </nav>
         )}
       {showInstallHelp && (
@@ -2558,7 +2563,51 @@ function baseChapter(chapter: string): string {
         </div>
         </>
       )}
-      {tab === 'overview' && (
+      {currentTabLockedForFree && (
+        <main>
+          <section className="card english-hero">
+            <h2>Mục này thuộc bản full</h2>
+            <p>Tài khoản miễn phí đã hết thời gian dùng thử nên không xem được mục này. Bạn vẫn làm bài theo mã, xem lý thuyết và tin giáo dục; gia hạn để mở lại ngân hàng câu hỏi, tạo đề, in đề, tự luyện và trò chơi.</p>
+            <div className="filters">
+              <button className="primary" onClick={() => goTab('payment')}>Gia hạn full tính năng</button>
+              <button onClick={() => goTab('referral')}>Giới thiệu nhận thêm ngày</button>
+              <button onClick={() => goTab('take')}>Làm bài theo mã</button>
+            </div>
+          </section>
+        </main>
+      )}
+      {tab === 'overview' && isFreeLimited && (
+        <main>
+          <section className="card dash-hero">
+            <div className="hero-copy">
+              <p className="hero-eyebrow">Bản miễn phí</p>
+              <h2>Hôm nay bạn muốn làm gì?</h2>
+              <p className="hero-desc">Tài khoản của bạn đã hết thời gian dùng thử full tính năng. Một số mục như ngân hàng câu hỏi, tạo đề, in đề, tự luyện và trò chơi đã được khóa; bạn vẫn làm bài theo mã, xem lý thuyết và tin giáo dục.</p>
+              <div className="hero-actions">
+                <button className="primary dash-cta" onClick={() => goTab('payment')}>Gia hạn full tính năng</button>
+                <button className="hero-ghost" onClick={() => goTab('take')}>Làm bài theo mã</button>
+              </div>
+              <div className="hero-stats">
+                <span><strong>{overview?.total ?? '—'}</strong> câu tiếng Việt</span>
+                <span><strong>{englishTotalAll || '—'}</strong> câu tiếng Anh</span>
+                <span><strong>{overview?.theory ?? '—'}</strong> bài lý thuyết</span>
+              </div>
+            </div>
+            <div className="hero-art" aria-hidden="true">
+              <span className="hero-symbol s1">∑</span>
+              <span className="hero-symbol s2">π</span>
+              <span className="hero-symbol s3">√x</span>
+              <span className="hero-symbol s4">∫</span>
+              <span className="hero-symbol s5">Δ</span>
+            </div>
+          </section>
+          <div className="grid dash-groups">
+            <section className="card dash-card"><span className="dash-icon">◎</span><h3>Học tập cơ bản</h3><p className="muted">Làm bài giáo viên giao, xem lý thuyết và tin giáo dục.</p><div className="filters"><button onClick={() => goTab('take')}>Học sinh làm bài</button><button onClick={() => goTab('theory')}>Lý thuyết</button><button onClick={() => goTab('news')}>Tin giáo dục</button></div></section>
+            <section className="card dash-card"><span className="dash-icon">★</span><h3>Mở lại full tính năng</h3><p className="muted">Gia hạn hoặc giới thiệu bạn bè để nhận thêm ngày full.</p><div className="filters"><button className="primary" onClick={() => goTab('payment')}>Thanh toán / gia hạn</button><button onClick={() => goTab('referral')}>Giới thiệu người dùng</button></div></section>
+          </div>
+        </main>
+      )}
+      {tab === 'overview' && !isFreeLimited && (
         <main>
           <section className="card dash-hero">
             <div className="hero-copy">
@@ -2630,7 +2679,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'bank' && (
+      {tab === 'bank' && !currentTabLockedForFree && (
         <main>
           <section className="filters no-print">
             <label>Lớp<select value={grade} onChange={(e) => { setGrade(Number(e.target.value)); setBankLesson(''); setPage(0); }}>{levelGrades.map((g) => <option key={g} value={g}>{gradeLabel(g)}</option>)}</select></label>
@@ -2739,7 +2788,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'matrix' && (
+      {tab === 'matrix' && !currentTabLockedForFree && (
         <main className="card no-print">
           <h2>Tạo đề theo ma trận</h2>
           <div className="filters">
@@ -2954,7 +3003,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'created' && (
+      {tab === 'created' && !currentTabLockedForFree && (
         <main>
           <section className="card">
             <h3>Danh sách đề đã tạo</h3>
@@ -3063,7 +3112,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'print' && (
+      {tab === 'print' && !currentTabLockedForFree && (
         <main>
           <div className="no-print filters">
             <button className="primary" onClick={() => void downloadExamBundle()} disabled={!generated.length}>Tải đề + ma trận + đặc tả</button>
@@ -3111,7 +3160,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'assign' && (
+      {tab === 'assign' && !currentTabLockedForFree && (
         <main>
           <section className="card no-print">
             <h2>Lớp và học sinh</h2>
@@ -3165,7 +3214,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'results' && (
+      {tab === 'results' && !currentTabLockedForFree && (
         <main className="card no-print">
           <h2>Kết quả và thống kê</h2>
           {!canTeach && <p className="notice">Tính năng này dành cho giáo viên đã được cấp full tính năng (hoặc đang trong thời hạn full tính năng).</p>}
@@ -3179,7 +3228,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'practice' && (
+      {tab === 'practice' && !currentTabLockedForFree && (
         <main>
           <section className="card"><h2>Tự luyện trắc nghiệm</h2>
             <div className="filters">
@@ -3214,7 +3263,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'games' && (
+      {tab === 'games' && !currentTabLockedForFree && (
         <main className="card no-print">
           <h2>Trò chơi Toán học</h2>
           <p className="muted">Trò chơi có trang riêng để mở toàn màn hình khi dạy trên lớp.</p>
@@ -3351,7 +3400,7 @@ function baseChapter(chapter: string): string {
         </main>
       )}
 
-      {tab === 'admin' && (
+      {tab === 'admin' && !currentTabLockedForFree && (
         <main className="card no-print">
           {isAdmin && <p className="notice">Quản lý tài khoản ở mục <button onClick={() => setTab('users')}>Quản lý người dùng</button>.</p>}
           <h2>Quản trị câu hỏi</h2>
@@ -3381,17 +3430,17 @@ function baseChapter(chapter: string): string {
           <p>Ngân hàng câu hỏi · Ma trận đề · Lớp học trực tuyến cho Toán lớp 1–12 và Ôn thi đại học.</p>
         </div>
         <div className="footer-links">
-          <button onClick={() => goTab('matrix')}>Tạo đề</button>
-          <button onClick={() => goTab('bank')}>Ngân hàng</button>
+          {!isFreeLimited && <button onClick={() => goTab('matrix')}>Tạo đề</button>}
+          {!isFreeLimited && <button onClick={() => goTab('bank')}>Ngân hàng</button>}
           <button onClick={() => goTab('english')}>Toán tiếng Anh</button>
           <button onClick={() => goTab('payment')}>Gia hạn</button>
         </div>
       </footer>
       <nav className="bottom-nav no-print" aria-label="Điều hướng chính">
         <button className={tab === 'overview' ? 'active' : ''} onClick={() => goTab('overview')}><span>⌂</span>Trang chủ</button>
-        <button className={tab === 'matrix' ? 'active' : ''} onClick={() => goTab('matrix')}><span>✎</span>Tạo đề</button>
-        <button className={tab === 'bank' ? 'active' : ''} onClick={() => goTab('bank')}><span>▦</span>Ngân hàng</button>
-        <button className={tab === 'assign' ? 'active' : ''} onClick={() => goTab('assign')}><span>◎</span>Lớp học</button>
+        {isFreeLimited ? <button className={tab === 'take' ? 'active' : ''} onClick={() => goTab('take')}><span>◎</span>Làm bài</button> : <button className={tab === 'matrix' ? 'active' : ''} onClick={() => goTab('matrix')}><span>✎</span>Tạo đề</button>}
+        {isFreeLimited ? <button className={tab === 'theory' ? 'active' : ''} onClick={() => goTab('theory')}><span>▦</span>Lý thuyết</button> : <button className={tab === 'bank' ? 'active' : ''} onClick={() => goTab('bank')}><span>▦</span>Ngân hàng</button>}
+        {isFreeLimited ? <button className={tab === 'payment' ? 'active' : ''} onClick={() => goTab('payment')}><span>★</span>Gia hạn</button> : <button className={tab === 'assign' ? 'active' : ''} onClick={() => goTab('assign')}><span>◎</span>Lớp học</button>}
         <button className={showMobileMenu ? 'active' : ''} onClick={() => { setShowMobileMenu(!showMobileMenu); setShowAccountMenu(false); }}><span>☰</span>Thêm</button>
       </nav>
       <button className="ai-bubble no-print" onClick={() => setAiOpen(!aiOpen)} aria-label="Mở chat AI">💬</button>
