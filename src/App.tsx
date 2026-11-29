@@ -3,7 +3,7 @@ import MathText from './MathText';
 import { eqParams, getSession, ilike, isSupabaseConfigured, signIn, signOut, signUp, recoverPassword, resendConfirmation, updatePassword, supabaseCount, supabaseDelete, supabaseGet, supabaseInsert, supabaseRpc, supabaseUpdate, type AuthSession } from './supabase';
 import { LEVELS, QTYPES, QTYPE_LABEL, type Assignment, type ClassRecord, type ExamRecord, type Level, type QType, type Question, type StudentRecord, type Submission, type TheoryNote } from './types';
 
-type Tab = 'overview' | 'bank' | 'theory' | 'english' | 'matrix' | 'created' | 'print' | 'assign' | 'take' | 'results' | 'admin' | 'users' | 'practice' | 'news' | 'games' | 'payment';
+type Tab = 'overview' | 'bank' | 'theory' | 'english' | 'matrix' | 'created' | 'print' | 'assign' | 'take' | 'results' | 'admin' | 'users' | 'practice' | 'news' | 'games' | 'payment' | 'referral';
 
 const TAB_META: Record<Tab, { eyebrow: string; title: string; desc: string }> = {
   overview: { eyebrow: 'Trang chủ', title: 'Toán Thầy Đôi - Love Math', desc: 'Nền tảng dạy và học Toán từ lớp 1 đến Ôn thi đại học.' },
@@ -22,6 +22,7 @@ const TAB_META: Record<Tab, { eyebrow: string; title: string; desc: string }> = 
   news: { eyebrow: 'Cập nhật', title: 'Tin giáo dục', desc: 'Thông tin chính thức từ Bộ Giáo dục và Đào tạo.' },
   games: { eyebrow: 'Ôn tập vui', title: 'Trò chơi Toán học', desc: '15 trò chơi có âm thanh và sân khấu 3D cho tiết ôn tập sôi nổi.' },
   payment: { eyebrow: 'Tài khoản', title: 'Thanh toán / gia hạn', desc: 'Gia hạn gói sử dụng bằng chuyển khoản và mã QR tự động xác nhận.' },
+  referral: { eyebrow: 'Giới thiệu người dùng', title: 'Giới thiệu bạn bè, nhận thêm ngày full', desc: 'Chia sẻ mã giới thiệu: bạn của bạn được thêm 3 ngày full tính năng, bạn cũng được thêm 3 ngày.' },
 };
 
 interface GeneratedCode {
@@ -707,6 +708,7 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [referralInput, setReferralInput] = useState('');
   const [referralMsg, setReferralMsg] = useState('');
+  const [referralStats, setReferralStats] = useState<{ total: number; rewarded: number; days_earned: number; items: { email_masked: string; role: string; created_at: string; rewarded: boolean }[] } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryToken, setRecoveryToken] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -909,6 +911,23 @@ export default function App() {
   async function copyReferralText(text: string, label: string) {
     try { await navigator.clipboard?.writeText(text); setReferralMsg(`Đã sao chép ${label}.`); }
     catch { setReferralMsg(`Bạn sao chép ${label} này nhé: ${text}`); }
+  }
+
+  async function loadReferralStats() {
+    try {
+      const res = await supabaseRpc<{ ok: boolean; total: number; rewarded: number; days_earned: number; items: { email_masked: string; role: string; created_at: string; rewarded: boolean }[] }>('my_referrals', {}, true);
+      if (res?.ok) setReferralStats(res);
+    } catch { /* giữ số liệu cũ nếu mạng chập chờn */ }
+  }
+
+  async function shareReferral() {
+    if (!profile?.referral_code) return;
+    const link = `${window.location.origin}${window.location.pathname}?ref=${profile.referral_code}`;
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Toán Thầy Đôi - Love Math', text: `Đăng ký Toán Thầy Đôi - Love Math bằng mã giới thiệu ${profile.referral_code} để được thêm 3 ngày full tính năng nhé!`, url: link }); return; }
+      catch { /* người dùng hủy chia sẻ */ return; }
+    }
+    await copyReferralText(link, 'link giới thiệu');
   }
 
   async function requestEnglish() {
@@ -2322,6 +2341,8 @@ function baseChapter(chapter: string): string {
     if (!session?.user?.id) return;
     void supabaseRpc('record_client_ip', {}, true).catch(() => undefined);
   }, [session?.user?.id]);
+
+  useEffect(() => { if (tab === 'referral' && session) void loadReferralStats(); }, [tab, session]);
   useEffect(() => { if (session && canTeach) void loadTeacherData(); }, [session, canTeach]);
   useEffect(() => { if ((tab === 'admin' || tab === 'users' || tab === 'payment') && isAdmin) void loadProfiles(); }, [tab, isAdmin]);
   useEffect(() => { if (tab === 'payment') { void loadPaymentRequests(); void loadPaymentSettings(); } }, [tab, session, isAdmin]);
@@ -2465,7 +2486,7 @@ function baseChapter(chapter: string): string {
                 {profile?.referral_code && <span>Mã giới thiệu của bạn: <strong>{profile.referral_code}</strong> · Đã giới thiệu {profile.referral_count ?? 0} người (mỗi lượt đúng mã: bạn và bạn của bạn đều được thêm 3 ngày full)</span>}
                 {profile && !profile.referred_by && <div className="filters"><label>Mã giới thiệu<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã của người giới thiệu" /></label><button onClick={() => void applyReferralCode(referralInput)}>Áp dụng mã</button></div>}
                 {referralMsg && <span>{referralMsg}</span>}
-                <div className="filters"><button onClick={() => goTab('payment')}>Thanh toán / gia hạn</button>{isAdmin && <button onClick={() => goTab('users')}>Quản lý người dùng</button>}<button onClick={() => { signOut(); setSession(null); setProfile(null); setShowAccountMenu(false); }}>Đăng xuất</button></div>
+                <div className="filters"><button onClick={() => goTab('payment')}>Thanh toán / gia hạn</button><button onClick={() => goTab('referral')}>Giới thiệu người dùng</button>{isAdmin && <button onClick={() => goTab('users')}>Quản lý người dùng</button>}<button onClick={() => { signOut(); setSession(null); setProfile(null); setShowAccountMenu(false); }}>Đăng xuất</button></div>
               </div>
             ) : (
               <div className="filters account-form">
@@ -2484,7 +2505,7 @@ function baseChapter(chapter: string): string {
         {(
           <nav className={`app-nav mobile-menu ${showMobileMenu ? 'open' : ''}`} aria-label="Menu chức năng">
             <section><h3>Đề thi & câu hỏi</h3><button className={tab === 'matrix' ? 'active' : 'hot'} onClick={() => goTab('matrix')}>Tạo đề theo ma trận</button><button className={tab === 'created' ? 'active' : ''} onClick={() => goTab('created')}>Đề đã tạo</button><button className={tab === 'bank' ? 'active' : ''} onClick={() => goTab('bank')}>Ngân hàng câu hỏi</button><button className={tab === 'print' ? 'active' : ''} onClick={() => goTab('print')}>In đề / đáp án</button><button className={tab === 'admin' ? 'active' : ''} onClick={() => goTab('admin')}>Quản trị câu hỏi</button></section>
-            <section><h3>Lớp học & kết quả</h3><button className={tab === 'assign' ? 'active' : ''} onClick={() => goTab('assign')}>Lớp học & giao bài</button><button className={tab === 'take' ? 'active' : ''} onClick={() => goTab('take')}>Học sinh làm bài</button><button className={tab === 'results' ? 'active' : ''} onClick={() => goTab('results')}>Kết quả / Thống kê</button><button className={tab === 'payment' ? 'active' : ''} onClick={() => goTab('payment')}>Thanh toán / gia hạn</button>{isAdmin && <button className={tab === 'users' ? 'active' : ''} onClick={() => goTab('users')}>Quản lý người dùng</button>}</section>
+            <section><h3>Lớp học & kết quả</h3><button className={tab === 'assign' ? 'active' : ''} onClick={() => goTab('assign')}>Lớp học & giao bài</button><button className={tab === 'take' ? 'active' : ''} onClick={() => goTab('take')}>Học sinh làm bài</button><button className={tab === 'results' ? 'active' : ''} onClick={() => goTab('results')}>Kết quả / Thống kê</button><button className={tab === 'payment' ? 'active' : ''} onClick={() => goTab('payment')}>Thanh toán / gia hạn</button><button className={tab === 'referral' ? 'active' : ''} onClick={() => goTab('referral')}>Giới thiệu người dùng</button>{isAdmin && <button className={tab === 'users' ? 'active' : ''} onClick={() => goTab('users')}>Quản lý người dùng</button>}</section>
             <section><h3>Dạy học & học liệu</h3><button className={tab === 'theory' ? 'active' : ''} onClick={() => goTab('theory')}>Lý thuyết</button><button className={tab === 'english' ? 'active' : ''} onClick={() => goTab('english')}>Toán tiếng Anh</button><button className={tab === 'practice' ? 'active' : ''} onClick={() => goTab('practice')}>Tự luyện</button><button className={tab === 'news' ? 'active' : ''} onClick={() => goTab('news')}>Tin giáo dục</button></section>
             <section><h3>Trò chơi ôn tập</h3><button className={tab === 'games' ? 'active' : ''} onClick={() => goTab('games')}>Trò chơi 3D</button></section>
           </nav>
@@ -2573,7 +2594,7 @@ function baseChapter(chapter: string): string {
           </div>
           <div className="grid dash-groups">
             <section className="card dash-card"><span className="dash-icon">▦</span><h3>Đề thi & câu hỏi</h3><p className="muted">Sinh đề tương đương theo ma trận và xuất bản chuẩn form.</p><div className="filters"><button onClick={() => setTab('matrix')}>Tạo đề theo ma trận</button><button onClick={() => setTab('bank')}>Ngân hàng câu hỏi</button><button onClick={() => setTab('print')}>In đề / đáp án</button><button onClick={() => setTab('admin')}>Quản trị câu hỏi</button></div></section>
-            <section className="card dash-card"><span className="dash-icon">◎</span><h3>Lớp học & kết quả</h3><p className="muted">Giao bài bằng mã, chấm tự động và theo dõi tiến bộ.</p><div className="filters"><button onClick={() => setTab('assign')}>Giao bài</button><button onClick={() => setTab('take')}>Học sinh làm bài</button><button onClick={() => setTab('results')}>Kết quả</button><button onClick={() => setTab('payment')}>Thanh toán / gia hạn</button>{isAdmin && <button onClick={() => setTab('users')}>Quản lý người dùng</button>}</div></section>
+            <section className="card dash-card"><span className="dash-icon">◎</span><h3>Lớp học & kết quả</h3><p className="muted">Giao bài bằng mã, chấm tự động và theo dõi tiến bộ.</p><div className="filters"><button onClick={() => setTab('assign')}>Giao bài</button><button onClick={() => setTab('take')}>Học sinh làm bài</button><button onClick={() => setTab('results')}>Kết quả</button><button onClick={() => setTab('payment')}>Thanh toán / gia hạn</button><button onClick={() => setTab('referral')}>Giới thiệu người dùng</button>{isAdmin && <button onClick={() => setTab('users')}>Quản lý người dùng</button>}</div></section>
             <section className="card dash-card"><span className="dash-icon">✎</span><h3>Dạy học trên lớp</h3><p className="muted">Lý thuyết, Toán tiếng Anh và luyện tập cá nhân hoá.</p><div className="filters"><button onClick={() => setTab('theory')}>Lý thuyết</button><button onClick={() => setTab('english')}>Toán tiếng Anh</button><button onClick={() => setTab('practice')}>Tự luyện</button><button onClick={() => setTab('news')}>Tin giáo dục</button></div></section>
             <section className="card dash-card"><span className="dash-icon">★</span><h3>Trò chơi ôn tập</h3><p className="muted">15 trò chơi có âm thanh, sân khấu 3D/thực tế ảo và kỷ lục cho học sinh.</p><button className="primary" onClick={() => setTab('games')}>Mở trò chơi</button></section>
           </div>
@@ -3176,6 +3197,45 @@ function baseChapter(chapter: string): string {
           <p className="muted">Trò chơi có trang riêng để mở toàn màn hình khi dạy trên lớp.</p>
           <div className="filters"><a className="primary button-link" href="/games.html" target="_blank" rel="noreferrer">🎮 Mở trang trò chơi</a></div>
           <iframe title="Trò chơi Toán học" src="/games.html" style={{ width: '100%', height: '85vh', border: '1px solid var(--border, #ddd)', borderRadius: 12 }} />
+        </main>
+      )}
+      {tab === 'referral' && (
+        <main>
+          <section className="card">
+            <h2>Giới thiệu người dùng</h2>
+            {!session ? <p className="notice">Bạn đăng nhập trước để xem mã giới thiệu của mình nhé.</p> : !profile?.referral_code ? <p className="notice">Đang tải mã giới thiệu của bạn…</p> : <>
+              <p className="muted">Chia sẻ mã hoặc link dưới đây cho bạn bè. Bạn của bạn đăng ký và nhập đúng mã trong 7 ngày đầu sẽ được thêm 3 ngày full tính năng, bạn cũng được thêm 3 ngày.</p>
+              <p>Mã giới thiệu của bạn: <span className="payment-code">{profile.referral_code}</span></p>
+              <p className="meta">Link giới thiệu: {`${window.location.origin}${window.location.pathname}?ref=${profile.referral_code}`}</p>
+              <div className="filters">
+                <button className="primary" onClick={() => void shareReferral()}>Chia sẻ link giới thiệu</button>
+                <button onClick={() => void copyReferralText(profile.referral_code!, 'mã giới thiệu')}>Sao chép mã</button>
+                <button onClick={() => void copyReferralText(`${window.location.origin}${window.location.pathname}?ref=${profile.referral_code}`, 'link giới thiệu')}>Sao chép link</button>
+              </div>
+              <div className="grid">
+                <section className="card"><h3>Đã giới thiệu</h3><p className="big">{referralStats?.total ?? profile.referral_count ?? 0} người</p></section>
+                <section className="card"><h3>Lượt được thưởng</h3><p className="big">{referralStats?.rewarded ?? 0} lượt</p></section>
+                <section className="card"><h3>Ngày full đã nhận</h3><p className="big">{referralStats?.days_earned ?? 0} ngày</p></section>
+                <section className="card"><h3>Lượt thưởng còn lại</h3><p className="big">{Math.max(0, 10 - (referralStats?.rewarded ?? 0))} lượt</p></section>
+              </div>
+            </>}
+            {referralMsg && <p className="notice">{referralMsg}</p>}
+          </section>
+          {session && profile && !profile.referred_by && <section className="card"><h3>Bạn được người khác giới thiệu?</h3><p className="muted">Nhập mã của người giới thiệu bạn trong 7 ngày đầu sau đăng ký để được thêm 3 ngày full tính năng. Mỗi tài khoản chỉ dùng mã một lần.</p><div className="filters"><label>Mã giới thiệu<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã của người giới thiệu" /></label><button className="primary" onClick={() => void applyReferralCode(referralInput)}>Áp dụng mã</button></div></section>}
+          {session && profile?.referred_by && <section className="card"><h3>Mã giới thiệu đã dùng</h3><p className="muted">Tài khoản của bạn đã dùng mã giới thiệu và nhận thêm 3 ngày full tính năng.</p></section>}
+          <section className="card">
+            <h3>Quy tắc nhận thưởng</h3>
+            <p className="muted">Người mới nhập đúng mã được thêm 3 ngày full tính năng; người giới thiệu cũng được thêm 3 ngày, tối đa 10 lượt nhận thưởng (30 ngày). Mỗi tài khoản chỉ dùng mã một lần, trong 7 ngày đầu sau đăng ký, và không dùng mã của chính mình. Hệ thống ghi IP đăng nhập để chống tài khoản ảo: nếu người dùng mã trùng IP với người giới thiệu, người giới thiệu không nhận thưởng ở lượt đó.</p>
+          </section>
+          <section className="card">
+            <h3>Người bạn đã giới thiệu</h3>
+            {!referralStats || referralStats.items.length === 0 ? <p className="muted">Chưa có ai dùng mã giới thiệu của bạn. Hãy chia sẻ link ở trên cho bạn bè nhé.</p> : referralStats.items.map((item, idx) => (
+              <article className="question" key={idx}>
+                <p><strong>{item.email_masked}</strong> · {item.role === 'teacher' ? 'Giáo viên' : item.role === 'admin' ? 'Quản trị' : 'Học sinh'}</p>
+                <p className="meta">Đăng ký {new Date(item.created_at).toLocaleDateString('vi-VN')} · {item.rewarded ? 'Bạn đã nhận +3 ngày full từ lượt này' : 'Lượt này không nhận thưởng (trùng IP hoặc đã hết lượt thưởng)'}</p>
+              </article>
+            ))}
+          </section>
         </main>
       )}
       {tab === 'payment' && (
