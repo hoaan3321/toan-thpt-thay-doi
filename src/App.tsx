@@ -6,8 +6,8 @@ import { LEVELS, QTYPES, QTYPE_LABEL, type Assignment, type ClassRecord, type Ex
 type Tab = 'overview' | 'bank' | 'theory' | 'english' | 'matrix' | 'created' | 'print' | 'assign' | 'take' | 'results' | 'admin' | 'users' | 'practice' | 'news' | 'games' | 'payment';
 
 const TAB_META: Record<Tab, { eyebrow: string; title: string; desc: string }> = {
-  overview: { eyebrow: 'Trang chủ', title: 'Toán Thầy Đôi - Love Math', desc: 'Nền tảng dạy và học Toán THPT.' },
-  bank: { eyebrow: 'Ngân hàng câu hỏi', title: 'Kho câu hỏi Toán 10–12', desc: 'Lọc theo lớp, bài, dạng và mức độ; xem đáp án cùng lời giải chi tiết.' },
+  overview: { eyebrow: 'Trang chủ', title: 'Toán Thầy Đôi - Love Math', desc: 'Nền tảng dạy và học Toán từ lớp 1 đến Ôn thi đại học.' },
+  bank: { eyebrow: 'Ngân hàng câu hỏi', title: 'Kho câu hỏi Toán lớp 1–12 và Ôn thi đại học', desc: 'Lọc theo lớp, bài, dạng và mức độ; xem đáp án cùng lời giải chi tiết.' },
   theory: { eyebrow: 'Học liệu', title: 'Lý thuyết trọng tâm', desc: 'Tóm tắt kiến thức theo chương, trình bày ngắn gọn để dạy và ôn tập.' },
   english: { eyebrow: 'Toán tiếng Anh', title: 'English Math THPT', desc: 'Bài tập, lời giải song ngữ và từ vựng bắt buộc theo từng bài.' },
   matrix: { eyebrow: 'Tạo đề', title: 'Tạo đề theo ma trận', desc: 'Sinh nhiều mã đề tương đương, xem ma trận và bảng đặc tả trước khi xuất file.' },
@@ -742,7 +742,7 @@ export default function App() {
   const [practiceAnswers, setPracticeAnswers] = useState<Record<number, number>>({});
   const [practiceChecked, setPracticeChecked] = useState(false);
   const [userFilter, setUserFilter] = useState<'all' | 'student' | 'teacher' | 'trial' | 'full' | 'english' | 'requested' | 'limited'>('all');
-  const [examTitle, setExamTitle] = useState('Đề Toán THPT');
+  const [examTitle, setExamTitle] = useState('Đề Toán');
   const [duration, setDuration] = useState(45);
   const [classes, setClasses] = useState<ClassRecord[]>([]);
   const [students, setStudents] = useState<StudentRecord[]>([]);
@@ -2180,7 +2180,7 @@ function baseChapter(chapter: string): string {
     return (
       <div className="app auth-page">
         <section className="card auth-card">
-          <div className="auth-brand"><span className="brand-mark">∑</span><div><strong>Toán Thầy Đôi - Love Math</strong><small>Nền tảng dạy & học Toán THPT</small></div></div>
+          <div className="auth-brand"><span className="brand-mark">∑</span><div><strong>Toán Thầy Đôi - Love Math</strong><small>Nền tảng dạy & học Toán từ lớp 1 đến Ôn thi đại học</small></div></div>
           {error && <section className="notice danger">{error} <button onClick={() => setError('')}>Đóng</button></section>}
           {matrixMsg && <p className="notice">{matrixMsg}</p>}
           {recoveryToken ? (
@@ -2221,7 +2221,7 @@ function baseChapter(chapter: string): string {
         <div className="header-row">
           <button className="brand-btn" onClick={() => goTab('overview')} aria-label="Về trang chủ Toán Thầy Đôi - Love Math">
             <span className="brand-mark">∑</span>
-            <span className="brand-text"><strong>Toán Thầy Đôi - Love Math</strong><small className="brand-sub">Nền tảng dạy & học Toán THPT</small></span>
+            <span className="brand-text"><strong>Toán Thầy Đôi - Love Math</strong><small className="brand-sub">Nền tảng dạy & học Toán từ lớp 1 đến Ôn thi đại học</small></span>
           </button>
           <div className="header-actions">
             <span className="header-clock"><AppClock /></span>
@@ -2296,7 +2296,7 @@ function baseChapter(chapter: string): string {
           <section className="card dash-hero">
             <div className="hero-copy">
               <p className="hero-eyebrow">Toán 10 · 11 · 12 — Kết nối tri thức</p>
-              <h2>Hôm nay, thầy muốn làm gì?</h2>
+              <h2>Hôm nay bạn muốn làm gì?</h2>
               <p className="hero-desc">Tạo đề theo ma trận chuẩn Bộ, giao bài cho lớp, chấm tự động và xem kết quả — tất cả trong một nền tảng duy nhất.</p>
               <div className="hero-actions">
                 <button className="primary dash-cta" onClick={() => setTab('matrix')}>+ Tạo đề mới</button>
@@ -2476,7 +2476,7 @@ function baseChapter(chapter: string): string {
         <main className="card no-print">
           <h2>Tạo đề theo ma trận</h2>
           <div className="filters">
-            <label>Ngôn ngữ đề<select value={examLang} onChange={(e) => { const v = e.target.value as 'vi' | 'en'; setExamLang(v); if (v === 'en' && (examTitle === 'Đề Toán THPT' || /^Đề Toán lớp/.test(examTitle))) setExamTitle(`Grade ${mGrade} Math Exam`); if (v === 'vi' && /^Grade \d+ Math Exam$/.test(examTitle)) setExamTitle('Đề Toán THPT'); }}><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option></select></label>
+            <label>Ngôn ngữ đề<select value={examLang} onChange={(e) => { const v = e.target.value as 'vi' | 'en'; setExamLang(v); if (v === 'en' && (examTitle === 'Đề Toán' || /^Đề Toán lớp/.test(examTitle))) setExamTitle(`Grade ${mGrade} Math Exam`); if (v === 'vi' && /^Grade \d+ Math Exam$/.test(examTitle)) setExamTitle('Đề Toán'); }}><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option></select></label>
             <div className="grade-pick"><span className="grade-pick-label">Lớp</span><div className="grade-pick-row">{levelGrades.map((g) => <button key={g} type="button" className={mGrade === g ? 'active' : ''} onClick={() => { setMGrade(g); setMChapter(''); setMLesson(''); setSelectedChapters([]); setSelectedLessons([]); setExcludedLessons([]); setLessonSearch(''); }}>{gradeLabel(g)}</button>)}</div></div>
             <section className="scope-panel">
               <div className="scope-head">
@@ -3131,7 +3131,7 @@ function baseChapter(chapter: string): string {
       <footer className="app-footer no-print">
         <div>
           <strong>∑ Toán Thầy Đôi - Love Math</strong>
-          <p>Ngân hàng câu hỏi · Ma trận đề · Lớp học trực tuyến cho Toán 10–12.</p>
+          <p>Ngân hàng câu hỏi · Ma trận đề · Lớp học trực tuyến cho Toán lớp 1–12 và Ôn thi đại học.</p>
         </div>
         <div className="footer-links">
           <button onClick={() => goTab('matrix')}>Tạo đề</button>
