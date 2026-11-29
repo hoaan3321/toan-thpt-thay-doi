@@ -350,7 +350,7 @@ function latexToOmml(input: string): string {
         skipLimits();
         for (let k = 0; k < 2; k++) { if (peek() === '_') { i++; sub = readGroup(); } else if (peek() === '^') { i++; sup = readGroup(); } }
         const e = i < s.length && peek() !== '}' ? parseTerm() : '';
-        return `<m:nary><m:naryPr><m:chr m:val="${chr}"/><m:limLoc m:val="subSup"/><m:grow m:val="1"/></m:naryPr><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup><m:e>${e}</m:e></m:nary>`;
+        return `<m:nary><m:naryPr><m:chr m:val="${chr}"/><m:limLoc m:val="${cmd === 'sum' || cmd === 'prod' ? 'undOvr' : 'subSup'}"/><m:grow m:val="1"/></m:naryPr><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup><m:e>${e}</m:e></m:nary>`;
       }
       if (cmd === 'left') {
         const readDelim = (): string => {
@@ -403,15 +403,18 @@ function latexToOmml(input: string): string {
       if (cmd === 'mathbb') { const g = readGroup().replace(/<[^>]+>/g, ''); const map: Record<string, string> = { R: 'ℝ', Z: 'ℤ', N: 'ℕ', Q: 'ℚ', C: 'ℂ' }; return mRun(map[g] ?? g, true); }
       if (cmd === 'overline' || cmd === 'bar') return `<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e>${readGroup()}</m:e></m:bar>`;
       if (cmd === 'underline') return `<m:bar><m:barPr><m:pos m:val="bot"/></m:barPr><m:e>${readGroup()}</m:e></m:bar>`;
-      if (cmd === 'hat') return `<m:acc><m:accPr><m:chr m:val="̂"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
-      if (cmd === 'vec') return `<m:acc><m:accPr><m:chr m:val="⃗"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
-      if (cmd === 'tilde') return `<m:acc><m:accPr><m:chr m:val="̃"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
-      if (cmd === 'dot') return `<m:acc><m:accPr><m:chr m:val="̇"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
-      if (cmd === 'overrightarrow') return `<m:acc><m:accPr><m:chr m:val="\u{20D7}"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
-      if (cmd === 'overleftarrow') return `<m:acc><m:accPr><m:chr m:val="\u{20D6}"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
-      if (cmd === 'overleftrightarrow') return `<m:acc><m:accPr><m:chr m:val="\u{20E1}"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
-      if (cmd === 'widehat') return `<m:acc><m:accPr><m:chr m:val="\u{0302}"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
-      if (cmd === 'widetilde') return `<m:acc><m:accPr><m:chr m:val="\u{0303}"/></m:accPr><m:e>${readGroup()}</m:e></m:acc>`;
+      if (cmd === 'hat' || cmd === 'widehat' || cmd === 'tilde' || cmd === 'widetilde' || cmd === 'dot' || cmd === 'vec' || cmd === 'overrightarrow' || cmd === 'overleftarrow' || cmd === 'overleftrightarrow') {
+        const grp = readGroup();
+        const plain = grp.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+        const arrow = (chr: string) => `<m:groupChr><m:groupChrPr><m:chr m:val="${chr}"/><m:pos m:val="top"/><m:vertJc m:val="bot"/></m:groupChrPr><m:e>${grp}</m:e></m:groupChr>`;
+        if (cmd === 'overrightarrow') return arrow('→');
+        if (cmd === 'overleftarrow') return arrow('←');
+        if (cmd === 'overleftrightarrow') return arrow('↔');
+        if (cmd === 'vec') return plain.length === 1 ? mRun(plain + '\u{20D7}') : arrow('→');
+        const comb = cmd === 'dot' ? '\u{0307}' : (cmd === 'tilde' || cmd === 'widetilde') ? '\u{0303}' : '\u{0302}';
+        if (plain && plain.length <= 4) return mRun([...plain].map((c) => c + comb).join(''));
+        return `<m:acc><m:accPr><m:chr m:val="${comb}"/></m:accPr><m:e>${grp}</m:e></m:acc>`;
+      }
       if (cmd === 'binom' || cmd === 'dbinom' || cmd === 'tbinom') { const num = readArg(); const den = readArg(); return `<m:d><m:dPr><m:begChr m:val="("/><m:endChr m:val=")"/></m:dPr><m:e><m:f><m:fPr><m:type m:val="noBar"/></m:fPr><m:num>${num}</m:num><m:den>${den}</m:den></m:f></m:e></m:d>`; }
       if (cmd === 'overset') { const lim = readArg(); const e = readArg(); return `<m:limUpp><m:e>${e}</m:e><m:lim>${lim}</m:lim></m:limUpp>`; }
       if (cmd === 'underset') { const lim = readArg(); const e = readArg(); return `<m:limLow><m:e>${e}</m:e><m:lim>${lim}</m:lim></m:limLow>`; }
@@ -432,7 +435,7 @@ function latexToOmml(input: string): string {
       if (cmd === 'big' || cmd === 'Big' || cmd === 'bigg' || cmd === 'Bigg' || cmd === 'bigl' || cmd === 'bigr' || cmd === 'Bigl' || cmd === 'Bigr' || cmd === 'biggl' || cmd === 'biggr' || cmd === 'Biggl' || cmd === 'Biggr' || cmd === 'middle') return parsePrimary();
       if (cmd === 'limits' || cmd === 'nolimits') return mRun('\u{200B}');
       if (cmd === 'displaystyle' || cmd === 'textstyle' || cmd === 'scriptstyle' || cmd === 'scriptscriptstyle') return parseTerm();
-      if (cmd === 'lim') { let sub = ''; skipLimits(); if (peek() === '_') { i++; sub = readGroup(); } return sub ? `<m:sSub><m:e>${mRun('lim', true)}</m:e><m:sub>${sub}</m:sub></m:sSub>` : mRun('lim', true); }
+      if (cmd === 'lim') { let sub = ''; skipLimits(); if (peek() === '_') { i++; sub = readGroup(); } return sub ? `<m:limLow><m:e>${mRun('lim', true)}</m:e><m:lim>${sub}</m:lim></m:limLow>` : mRun('lim', true); }
       if (MATH_FUNCS.has(cmd)) return mRun(cmd, true);
       if (MATH_SYMBOLS[cmd]) return mRun(MATH_SYMBOLS[cmd]);
       if (cmd === 'quad' || cmd === 'qquad') return mRun('  ');
