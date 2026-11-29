@@ -904,6 +904,7 @@ export default function App() {
         setReferralInput('');
         setReferralMsg('Áp dụng mã giới thiệu thành công: bạn được thêm 3 ngày full tính năng, người giới thiệu bạn cũng được thêm 3 ngày.');
         await loadProfile();
+        void loadReferralStats();
       } else setReferralMsg(referralErrorText(res?.error));
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
