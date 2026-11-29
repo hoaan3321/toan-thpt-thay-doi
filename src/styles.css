@@ -472,3 +472,18 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .mine-zone span { display: block; font-size: 30px; font-weight: 900; }
 .hero-grid { display: grid; grid-template-columns: repeat(5, 44px); gap: 4px; justify-content: center; font-size: 28px; }
 .hero-grid span { background: #fef3c7; border-radius: 8px; min-height: 44px; display: grid; place-items: center; }
+
+.games-hero { text-align: center; padding: 26px 16px; border-radius: 22px; background: linear-gradient(135deg,#1e3a8a,#0ea5e9); color: #fff; margin-bottom: 18px; }
+.games-hero p { color: #e0f2fe; }
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(210px,1fr)); gap: 14px; }
+.tool-card { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 20px; border: 1px solid rgba(255,255,255,.8); box-shadow: 0 14px 28px rgba(15,23,42,.16); }
+.tool-card strong { font-size: 17px; }
+.tool-card small { color: #334155; line-height: 1.35; flex: 1; }
+.tool-badge { position: absolute; top: 10px; right: 12px; font-size: 11px; font-weight: 800; color: #dc2626; }
+.setup-layout { display: grid; grid-template-columns: 310px 1fr; gap: 16px; align-items: start; }
+.setup-side { display: flex; flex-direction: column; gap: 12px; }
+.setup-side label { display: block; margin: 8px 0; }
+.setup-side select { width: 100%; }
+.stage-preview { text-align: center; padding: 30px 18px; }
+.play-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 14px; margin-bottom: 12px; flex-wrap: wrap; }
+@media (max-width: 760px) { .setup-layout { grid-template-columns: 1fr; } }
