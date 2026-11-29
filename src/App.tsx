@@ -353,13 +353,21 @@ function latexToOmml(input: string): string {
         return `<m:nary><m:naryPr><m:chr m:val="${chr}"/><m:limLoc m:val="subSup"/><m:grow m:val="1"/></m:naryPr><m:sub>${sub}</m:sub><m:sup>${sup}</m:sup><m:e>${e}</m:e></m:nary>`;
       }
       if (cmd === 'left') {
-        const open = s[i] ?? ''; i++;
+        const readDelim = (): string => {
+          if (peek() === '\\') {
+            const rest = s.slice(i + 1);
+            const mm = /^[a-zA-Z]+/.exec(rest);
+            if (mm) { i += 1 + mm[0].length; return mm[0] === 'langle' ? '⟨' : mm[0] === 'rangle' ? '⟩' : mm[0] === 'lfloor' ? '⌊' : mm[0] === 'rfloor' ? '⌋' : mm[0] === 'lceil' ? '⌈' : mm[0] === 'rceil' ? '⌉' : ''; }
+            const c = s[i + 1] ?? ''; i += 2; return c === '{' ? '{' : c === '}' ? '}' : c === '|' ? '‖' : c === '.' ? '' : c;
+          }
+          const c = peek(); i++;
+          return c === '.' ? '' : c;
+        };
+        const beg = readDelim();
         let inner = '';
         while (i < s.length && !s.startsWith('\\right', i)) inner += parseTerm();
         if (s.startsWith('\\right', i)) i += 6;
-        const close = s[i] ?? ''; i++;
-        const beg = open === '(' ? '(' : open === '[' ? '[' : open === '{' ? '{' : open === '|' ? '|' : '';
-        const end = close === ')' ? ')' : close === ']' ? ']' : close === '}' ? '}' : close === '|' ? '|' : '';
+        const end = readDelim();
         return `<m:d><m:dPr>${beg ? `<m:begChr m:val="${beg}"/>` : '<m:begChr m:val=""/>' }${end ? `<m:endChr m:val="${end}"/>` : '<m:endChr m:val=""/>'}</m:dPr><m:e>${inner}</m:e></m:d>`;
       }
       if (cmd === 'begin') {
