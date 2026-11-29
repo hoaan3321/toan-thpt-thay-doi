@@ -267,12 +267,6 @@ function finishGame(score: number, correct: number) {
     if (!gameQs.length || gameDone) return;
     const handler = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
-      if (gameModeId === 'tug') {
-        const aMap: Record<string, number> = { q: 0, w: 1, a: 2, s: 3 };
-        const bMap: Record<string, number> = { o: 0, p: 1, k: 2, l: 3 };
-        if (key in aMap) answerTug(0, aMap[key]);
-        if (key in bMap) answerTug(1, bMap[key]);
-      }
       if (gameModeId === 'tilt') {
         if (e.key === 'ArrowLeft') setTiltSel((v) => (v + 3) % 4);
         if (e.key === 'ArrowRight') setTiltSel((v) => (v + 1) % 4);
@@ -385,7 +379,7 @@ useEffect(() => {
           {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = gameQs[tugA]; const qb = gameQs[half + tugB]; const marker = 50 + tugPull * (38 / Math.max(1, tugWin)); return <section className="tug-screen">
             <div className="tug-scoreboard"><span className="tug-score blue">🔵 {teamNames[0]}: {tugScore[0]}</span><span className="tug-clock">⏱️ {Math.floor(tugTime / 60)}:{String(tugTime % 60).padStart(2, '0')}</span><span className="tug-score red">{teamNames[1]}: {tugScore[1]} 🔴</span></div>
             <div className="tug-arena">
-              <section className={`tug-panel blue ${freezeA > 0 ? 'frozen' : ''}`}><h3>🔵 {teamNames[0]}</h3>{freezeA > 0 && <p className="freeze-note">❄️ Đóng băng {freezeA}s</p>}{qa ? <><div className="tug-question"><MathText text={qa.content} /></div><div className="tug-answers">{qa.options.map((op, i) => <button key={i} disabled={freezeA > 0} onClick={() => answerTug(0, i)}><span className="key-badge">{['Q', 'W', 'A', 'S'][i]}</span><MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Xanh.</p>}</section>
+              <section className={`tug-panel blue ${freezeA > 0 ? 'frozen' : ''}`}><h3>🔵 {teamNames[0]}</h3>{freezeA > 0 && <p className="freeze-note">❄️ Đóng băng {freezeA}s</p>}{qa ? <><div className="tug-question"><MathText text={qa.content} /></div><div className="tug-answers">{qa.options.map((op, i) => <button key={i} disabled={freezeA > 0} onClick={() => answerTug(0, i)}><span className="key-badge">{String.fromCharCode(65 + i)}</span><MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Xanh.</p>}</section>
               <div className="tug-center">
                 <div className="tug-river">
                   <div className="tug-centerline" />
@@ -397,9 +391,9 @@ useEffect(() => {
                   <div className="tug-pullers red-pullers">🧑‍🤝‍🧑🧑‍🤝‍🧑</div>
                 </div>
                 <p className="tug-diff">Chênh lệch: {Math.abs(tugPull)}/{tugWin} • Hơn {tugWin} điểm thắng ngay</p>
-                <p className="tug-keys">{teamNames[0]}: Q W A S • {teamNames[1]}: O P K L</p>
+                <p className="tug-keys">Hai đội bấm chọn đáp án A, B, C, D trên màn hình</p>
               </div>
-              <section className={`tug-panel red ${freezeB > 0 ? 'frozen' : ''}`}><h3>🔴 {teamNames[1]}</h3>{freezeB > 0 && <p className="freeze-note">❄️ Đóng băng {freezeB}s</p>}{qb ? <><div className="tug-question"><MathText text={qb.content} /></div><div className="tug-answers">{qb.options.map((op, i) => <button key={i} disabled={freezeB > 0} onClick={() => answerTug(1, i)}><span className="key-badge">{['O', 'P', 'K', 'L'][i]}</span><MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Đỏ.</p>}</section>
+              <section className={`tug-panel red ${freezeB > 0 ? 'frozen' : ''}`}><h3>🔴 {teamNames[1]}</h3>{freezeB > 0 && <p className="freeze-note">❄️ Đóng băng {freezeB}s</p>}{qb ? <><div className="tug-question"><MathText text={qb.content} /></div><div className="tug-answers">{qb.options.map((op, i) => <button key={i} disabled={freezeB > 0} onClick={() => answerTug(1, i)}><span className="key-badge">{String.fromCharCode(65 + i)}</span><MathText text={op} /></button>)}</div></> : <p>Hết câu của đội Đỏ.</p>}</section>
             </div>
           </section>; })()}
           {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'versus' && gameQs[gameIdx] && <section className="card">
