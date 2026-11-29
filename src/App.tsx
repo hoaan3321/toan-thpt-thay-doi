@@ -835,8 +835,9 @@ export default function App() {
   const inTrial = Boolean(profile && new Date(profile.trial_ends_at).getTime() > Date.now());
   const isAdmin = profile?.role === 'admin';
   const isTeacher = profile?.role === 'teacher' || isAdmin;
-  const hasFull = Boolean(isAdmin || profile?.full_access || inTrial);
-  const hasEnglish = Boolean(isAdmin || profile?.english_access || profile?.full_access || inTrial);
+  const hasTimedFull = inTrial;
+  const hasFull = Boolean(isAdmin || profile?.full_access || hasTimedFull);
+  const hasEnglish = Boolean(profile?.english_access || hasFull);
   const canTeach = Boolean(isTeacher && hasFull);
 
   async function loadProfile() {
@@ -1051,7 +1052,7 @@ export default function App() {
     const mode = GAME_MODES.find((m) => m.id === modeId) ?? GAME_MODES[0];
     setGameModeId(modeId); setLoading(true); setError(''); setGameDone(false); setGamePicked(null); setGameIdx(0); setGameScore(0); setGameStreak(0); setGameCorrect(0); setGameLives('lives' in mode ? mode.lives : 99); setGameTimeLeft(mode.seconds); setTugA(0); setTugB(0); setTugPull(0); setFreezeA(0); setFreezeB(0); setVsPush(0); setVsLock([false, false]); setVsScore([0, 0]); setMineRow(0); setMineHit([]); setZombiePos(0); setTurnPos([0, 0, 0, 0]); setTurnPlayer(0); setDice(0); setMatchSel(-1); setMatchDone([]); setMatchOrder([0, 1, 2, 3].sort(() => Math.random() - 0.5)); setFlashFlipped(false); setFlashKnown(0); setTiltSel(0); setPacedReveal(false);
     try {
-      if (gameLang === 'en' && !hasEnglish) { setError('Toán tiếng Anh cần quyền truy cập hoặc đang dùng thử.'); return; }
+      if (gameLang === 'en' && !hasEnglish) { setError('Toán tiếng Anh cần full tính năng còn hạn hoặc được quản trị cấp quyền.'); return; }
       const table = gameLang === 'en' ? 'english_questions' : 'questions';
       const p = eqParams({ grade: gameGrade, qtype: 'single', level: gameLevel || undefined, ...(gameLang === 'en' ? { lesson_vi: gameLesson || undefined } : { lesson: gameLesson || undefined }) });
       const total = await supabaseCount(table, p, gameLang === 'en');
@@ -1248,7 +1249,7 @@ export default function App() {
   async function startPractice() {
     setLoading(true); setError(''); setPracticeChecked(false); setPracticeAnswers({}); setPracticeSeconds(0); setPracticeWrongOnly(false);
     try {
-      if (practiceMode === 'en' && !hasEnglish) { setError('Toán tiếng Anh cần quyền truy cập hoặc đang dùng thử.'); return; }
+      if (practiceMode === 'en' && !hasEnglish) { setError('Toán tiếng Anh cần full tính năng còn hạn hoặc được quản trị cấp quyền.'); return; }
       const table = practiceMode === 'en' ? 'english_questions' : 'questions';
       const p = eqParams({ grade: practiceGrade, qtype: 'single', level: practiceLevel || undefined, ...(practiceMode === 'en' ? { lesson_vi: practiceLesson || undefined } : { lesson: practiceLesson || undefined }) });
       const total = await supabaseCount(table, p, practiceMode === 'en');
@@ -2408,7 +2409,7 @@ function baseChapter(chapter: string): string {
             ) : session ? (
               <div className="account-info">
                 <strong>{isAdmin ? 'Quản trị' : profile?.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}: {session.user?.email ?? 'đã đăng nhập'}</strong>
-                <span>{isAdmin ? 'Toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Dùng thử full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản giới hạn — liên hệ quản trị để cấp quyền'}</span>
+                <span>{isAdmin ? 'Toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản giới hạn — liên hệ quản trị để cấp quyền'}</span>
                 <div className="filters"><button onClick={() => goTab('payment')}>Thanh toán / gia hạn</button>{isAdmin && <button onClick={() => goTab('users')}>Quản lý người dùng</button>}<button onClick={() => { signOut(); setSession(null); setProfile(null); setShowAccountMenu(false); }}>Đăng xuất</button></div>
               </div>
             ) : (
@@ -3014,7 +3015,7 @@ function baseChapter(chapter: string): string {
         <main>
           <section className="card no-print">
             <h2>Lớp và học sinh</h2>
-            {!canTeach && <p className="notice">Tính năng này dành cho giáo viên đã được cấp full tính năng (hoặc đang dùng thử 3 ngày).</p>}
+            {!canTeach && <p className="notice">Tính năng này dành cho giáo viên đã được cấp full tính năng (hoặc đang trong thời hạn full tính năng).</p>}
             <div className="filters">
               <label>Tên lớp<input value={className} onChange={(e) => setClassName(e.target.value)} placeholder="VD: 12A1" /></label>
               <label>Khối<select value={classGrade} onChange={(e) => setClassGrade(Number(e.target.value))}><option>10</option><option>11</option><option>12</option></select></label>
@@ -3067,7 +3068,7 @@ function baseChapter(chapter: string): string {
       {tab === 'results' && (
         <main className="card no-print">
           <h2>Kết quả và thống kê</h2>
-          {!canTeach && <p className="notice">Tính năng này dành cho giáo viên đã được cấp full tính năng (hoặc đang dùng thử 3 ngày).</p>}
+          {!canTeach && <p className="notice">Tính năng này dành cho giáo viên đã được cấp full tính năng (hoặc đang trong thời hạn full tính năng).</p>}
           <div className="filters">
             <label>Bài giao<select value={resultAssignmentId} onChange={(e) => setResultAssignmentId(e.target.value)}>{assignments.map((a) => <option key={a.id} value={a.id}>{a.title || `Bài ${a.id}`} — {a.join_code}</option>)}</select></label>
             <button onClick={() => void loadSubmissions()}>Tải kết quả</button>
@@ -3090,7 +3091,7 @@ function baseChapter(chapter: string): string {
               <label>Số câu<select value={practiceCount} onChange={(e) => setPracticeCount(Number(e.target.value))}><option value={10}>10 câu</option><option value={20}>20 câu</option><option value={30}>30 câu</option></select></label>
               <button className="primary" onClick={() => void startPractice()}>Bắt đầu {practiceCount} câu</button>
             </div>
-            {practiceMode === 'en' && !hasEnglish && <p className="notice">Toán tiếng Anh cần đang dùng thử hoặc được quản trị cấp quyền.</p>}
+            {practiceMode === 'en' && !hasEnglish && <p className="notice">Toán tiếng Anh cần full tính năng còn hạn hoặc được quản trị cấp quyền.</p>}
             {practiceQs.length > 0 && <p className="notice">Thời gian: {String(Math.floor(practiceSeconds / 60)).padStart(2, '0')}:{String(practiceSeconds % 60).padStart(2, '0')} • Đã làm {Object.keys(practiceAnswers).length}/{practiceQs.length} câu</p>}
             {practiceChecked && <p className="notice">Kết quả: {practiceQs.filter((q, i) => practiceAnswers[i] === q.correctIndex).length}/{practiceQs.length} câu đúng.</p>}
             {practiceHistory.length > 0 && <p>Lịch sử luyện tập gần nhất: {practiceHistory.slice(0, 3).map((h) => `${h.mode} lớp ${h.grade}: ${h.correct}/${h.total}`).join(' • ')}</p>}
@@ -3139,7 +3140,7 @@ function baseChapter(chapter: string): string {
               ))}
             </div>
             {session && <div className="filters"><button className="primary" onClick={() => void createPaymentRequest()}>Tạo giao dịch gia hạn {paymentPackage} ngày</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button><span className="muted">Sau khi tạo giao dịch, quét QR bên dưới để chuyển đúng số tiền và đúng mã giao dịch. App tự kiểm tra mỗi 10 giây; thanh toán hoàn thành là full tính năng mở ngay.</span></div>}
-            {session && (() => { const own = isAdmin ? paymentRequests : paymentRequests.filter((r) => r.user_id === session.user?.id); const paidTotal = own.filter((r) => r.status === 'paid' || r.status === 'approved').reduce((sum, r) => sum + Number(r.amount || 0), 0); const pending = own.filter((r) => r.status === 'pending').length; const daysLeft = profile ? Math.max(0, Math.ceil((new Date(profile.trial_ends_at).getTime() - Date.now()) / 86400000)) : 0; return <div className="grid"><section className="card"><h3>Số dư đã thanh toán</h3><p className="big">{paidTotal.toLocaleString('vi-VN')}đ</p></section><section className="card"><h3>Thời hạn còn lại</h3><p className="big">{isAdmin || profile?.full_access ? 'Full' : `${daysLeft} ngày`}</p></section><section className="card"><h3>Giao dịch chờ hoàn thành</h3><p className="big">{pending}</p><p className="muted">Kiểm tra lần cuối: {paymentLastCheck || '—'}</p></section></div>; })()}
+            {session && (() => { const own = isAdmin ? paymentRequests : paymentRequests.filter((r) => r.user_id === session.user?.id); const paidTotal = own.filter((r) => r.status === 'paid' || r.status === 'approved').reduce((sum, r) => sum + Number(r.amount || 0), 0); const pending = own.filter((r) => r.status === 'pending').length; const daysLeft = profile ? Math.max(0, Math.ceil((new Date(profile.trial_ends_at).getTime() - Date.now()) / 86400000)) : 0; return <div className="grid"><section className="card"><h3>Số dư đã thanh toán</h3><p className="big">{paidTotal.toLocaleString('vi-VN')}đ</p></section><section className="card"><h3>Thời hạn full còn lại</h3><p className="big">{isAdmin || profile?.full_access ? 'Vĩnh viễn' : `${daysLeft} ngày`}</p></section><section className="card"><h3>Giao dịch chờ hoàn thành</h3><p className="big">{pending}</p><p className="muted">Kiểm tra lần cuối: {paymentLastCheck || '—'}</p></section></div>; })()}
             {session && (() => { const ownPending = paymentRequests.find((r) => r.user_id === session.user?.id && r.status === 'pending'); if (!ownPending) return null; const code = ownPending.transfer_code || ownPending.note; const qrUrl = paymentQrUrl(paymentSettings, ownPending); const maskedAccount = paymentSettings?.account_number ? `••••${paymentSettings.account_number.slice(-4)}` : ''; return <section className="card payment-qr"><h3>Quét QR để thanh toán</h3>{qrUrl ? <><img src={qrUrl} alt={`QR thanh toán ${code}`} /><p><strong>{ownPending.amount.toLocaleString('vi-VN')}đ</strong> · Gói {ownPending.package_days} ngày</p><p className="meta">{paymentSettings?.bank_id} · {maskedAccount}{paymentSettings?.account_name ? ` · ${paymentSettings.account_name}` : ''}</p><p>Nội dung chuyển khoản: <span className="payment-code">{code}</span></p><div className="filters"><button onClick={() => void navigator.clipboard?.writeText(code)}>Sao chép mã</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button></div></> : <p className="notice">QR chưa sẵn sàng vì quản trị chưa nhập tài khoản nhận tiền. Giao dịch vẫn chờ với mã <span className="payment-code">{code}</span>.</p>}</section>; })()}
             {isAdmin && <section className="card"><h3>Cấu hình QR nhận tiền</h3><div className="filters"><label>Mã ngân hàng<input value={paymentBankId} onChange={(e) => setPaymentBankId(e.target.value)} placeholder="TPB" /></label><label>Số tài khoản nhận tiền<input value={paymentAccountNumber} onChange={(e) => setPaymentAccountNumber(e.target.value)} placeholder="Nhập số tài khoản TPBank" inputMode="numeric" /></label><label>Tên chủ tài khoản<input value={paymentAccountName} onChange={(e) => setPaymentAccountName(e.target.value)} placeholder="Y DOI BOL" /></label><button className="primary" onClick={() => void savePaymentSettings()}>Lưu cấu hình QR</button></div>{paymentSettingsMsg && <p className="notice">{paymentSettingsMsg}</p>}</section>}
             {paymentMsg && <p className="notice">{paymentMsg}</p>}
@@ -3164,12 +3165,12 @@ function baseChapter(chapter: string): string {
         <main>
           {!isAdmin ? <section className="card"><h2>Quản lý người dùng</h2><p>Chỉ quản trị mới vào được mục này.</p></section> : (<>
           <section className="card"><h2>Quản lý người dùng</h2>
-            <p>Tổng {profiles.length} tài khoản · Đang dùng thử {profiles.filter((pr) => new Date(pr.trial_ends_at).getTime() > Date.now() && !pr.full_access).length} · Full {profiles.filter((pr) => pr.full_access || pr.role === 'admin').length} · Yêu cầu tiếng Anh {profiles.filter((pr) => pr.english_requested).length}</p>
+            <p>Tổng {profiles.length} tài khoản · Full có hạn {profiles.filter((pr) => new Date(pr.trial_ends_at).getTime() > Date.now() && !pr.full_access).length} · Full vĩnh viễn {profiles.filter((pr) => pr.full_access || pr.role === 'admin').length} · Yêu cầu tiếng Anh {profiles.filter((pr) => pr.english_requested).length}</p>
             <p className="muted">Cấp full theo ngày sẽ cộng vào hạn còn lại nếu tài khoản vẫn đang dùng thử; nếu đã hết hạn thì tính từ hôm nay.</p>
             {adminUserMsg && <p className="notice">{adminUserMsg}</p>}
             <div className="filters">
               <label>Tìm email<input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Nhập email…" /></label>
-              <label>Lọc<select value={userFilter} onChange={(e) => setUserFilter(e.target.value as typeof userFilter)}><option value="all">Tất cả</option><option value="student">Học sinh</option><option value="teacher">Giáo viên</option><option value="trial">Đang dùng thử</option><option value="full">Full</option><option value="english">Có tiếng Anh</option><option value="requested">Đang yêu cầu tiếng Anh</option><option value="limited">Giới hạn</option></select></label>
+              <label>Lọc<select value={userFilter} onChange={(e) => setUserFilter(e.target.value as typeof userFilter)}><option value="all">Tất cả</option><option value="student">Học sinh</option><option value="teacher">Giáo viên</option><option value="trial">Full có hạn</option><option value="full">Full</option><option value="english">Có tiếng Anh</option><option value="requested">Đang yêu cầu tiếng Anh</option><option value="limited">Giới hạn</option></select></label>
               <button onClick={() => void loadProfiles()}>Tải lại</button>
             </div>
           </section>
@@ -3181,7 +3182,7 @@ function baseChapter(chapter: string): string {
             if (userFilter === 'student') return pr.role === 'student';
             if (userFilter === 'teacher') return pr.role === 'teacher';
             if (userFilter === 'trial') return trial && !full;
-            if (userFilter === 'full') return full;
+            if (userFilter === 'full') return full || trial;
             if (userFilter === 'english') return eng;
             if (userFilter === 'requested') return pr.english_requested;
             if (userFilter === 'limited') return !full && !trial;
@@ -3192,7 +3193,7 @@ function baseChapter(chapter: string): string {
             return (
             <section className="card" key={pr.user_id}>
               <p><strong>{pr.email}</strong> · {pr.role === 'admin' ? 'Quản trị' : pr.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}</p>
-              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full dùng thử còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'}</p>
+              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'}</p>
               {pr.role !== 'admin' && <div className="filters">
                 <button onClick={() => void updateProfile(pr.user_id, { full_access: !pr.full_access })}>{pr.full_access ? 'Thu hồi full vĩnh viễn' : 'Cấp full vĩnh viễn'}</button>
                 <button onClick={() => void updateProfile(pr.user_id, { english_access: !pr.english_access, english_requested: false })}>{pr.english_access ? 'Thu hồi tiếng Anh' : 'Cấp tiếng Anh'}</button>
@@ -3214,7 +3215,7 @@ function baseChapter(chapter: string): string {
         <main className="card no-print">
           {isAdmin && <p className="notice">Quản lý tài khoản ở mục <button onClick={() => setTab('users')}>Quản lý người dùng</button>.</p>}
           <h2>Quản trị câu hỏi</h2>
-          {!canTeach && <p className="notice">Tính năng này dành cho giáo viên đã được cấp full tính năng (hoặc đang dùng thử 3 ngày).</p>}
+          {!canTeach && <p className="notice">Tính năng này dành cho giáo viên đã được cấp full tính năng (hoặc đang trong thời hạn full tính năng).</p>}
           <div className="filters">
             <label>ID câu<input value={adminForm.id} onChange={(e) => setAdminForm({ ...adminForm, id: e.target.value })} placeholder="Để trống để thêm mới" /></label>
             <button onClick={() => void loadAdminQuestion()}>Tải câu</button>
