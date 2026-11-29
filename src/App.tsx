@@ -720,6 +720,7 @@ export default function App() {
   const [authRole, setAuthRole] = useState<'student' | 'teacher'>('student');
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [referralInput, setReferralInput] = useState('');
+  const [referralFromLink, setReferralFromLink] = useState(false);
   const [referralMsg, setReferralMsg] = useState('');
   const [referralStats, setReferralStats] = useState<{ total: number; rewarded: number; days_earned: number; items: { email_masked: string; role: string; created_at: string; rewarded: boolean }[] } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -2341,8 +2342,15 @@ function baseChapter(chapter: string): string {
   useEffect(() => { if (session) { void loadProfile(); } else setProfile(null); }, [session]);
 
   useEffect(() => {
-    const ref = new URLSearchParams(window.location.search).get('ref');
-    if (ref?.trim()) { localStorage.setItem('toan-thpt-referral-code', ref.trim().toUpperCase()); setReferralInput(ref.trim().toUpperCase()); }
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('ref') || params.get('invite');
+    if (ref?.trim()) {
+      const code = ref.trim().toUpperCase();
+      localStorage.setItem('toan-thpt-referral-code', code);
+      setReferralInput(code);
+      setReferralFromLink(true);
+      setAuthMode('register');
+    }
   }, []);
 
   useEffect(() => {
@@ -2455,11 +2463,12 @@ function baseChapter(chapter: string): string {
                 <label>Mật khẩu<input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="mật khẩu" /></label>
                 <button onClick={() => setShowPassword(!showPassword)}>{showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</button>
                 {authMode === 'register' && <label>Vai trò đăng ký<select value={authRole} onChange={(e) => setAuthRole(e.target.value as 'student' | 'teacher')}><option value="student">Học sinh</option><option value="teacher">Giáo viên</option></select></label>}
-                {authMode === 'register' && <label>Mã giới thiệu (nếu có)<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập đúng mã được thêm 3 ngày full" /></label>}
+                {authMode === 'register' && <label>Mã mời (nếu có)<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã mời để được thêm 3 ngày full" /></label>}
+                {authMode === 'register' && referralFromLink && <span className="notice">Bạn đang đăng ký qua link mời — mã mời đã được điền sẵn, cứ điền email và mật khẩu rồi đăng ký nhé.</span>}
                 {authMode === 'login' ? <button className="primary" onClick={() => void handleSignIn()}>Đăng nhập</button> : <button className="primary" onClick={() => void handleSignUp()}>Đăng ký tài khoản</button>}
                 <button onClick={() => void handleRecover()}>Quên mật khẩu</button>
                 <button onClick={() => void handleResend()}>Gửi lại email xác nhận</button>
-                <span>Tài khoản mới được dùng thử full tính năng 3 ngày; nhập đúng mã giới thiệu được thêm 3 ngày nữa. Nếu 3 ngày không quay lại, hệ thống sẽ yêu cầu đăng nhập lại.</span>
+                <span>Tài khoản mới được dùng thử full tính năng 3 ngày; nhập đúng mã mời được thêm 3 ngày nữa. Nếu 3 ngày không quay lại, hệ thống sẽ yêu cầu đăng nhập lại.</span>
               </div>
             </>
           )}
@@ -2507,7 +2516,7 @@ function baseChapter(chapter: string): string {
                 <label>Email<input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email" /></label>
                 <label>Mật khẩu<input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="mật khẩu" /></label><button onClick={() => setShowPassword(!showPassword)}>{showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</button>
                 <label>Vai trò đăng ký<select value={authRole} onChange={(e) => setAuthRole(e.target.value as 'student' | 'teacher')}><option value="student">Học sinh</option><option value="teacher">Giáo viên</option></select></label>
-                <label>Mã giới thiệu (nếu có)<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập đúng mã được thêm 3 ngày full" /></label>
+                <label>Mã mời (nếu có)<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã mời để được thêm 3 ngày full" /></label>
                 <button className="primary" onClick={() => void handleSignIn()}>Đăng nhập</button>
                 <button onClick={() => void handleSignUp()}>Đăng ký</button><button onClick={() => void handleRecover()}>Quên mật khẩu</button><button onClick={() => void handleResend()}>Gửi lại email xác nhận</button>{recoveryToken && <button className="primary" onClick={() => void handleNewPassword()}>Đặt mật khẩu mới</button>}
                 <span>Tài khoản mới được dùng thử full tính năng 3 ngày; nhập đúng mã giới thiệu được thêm 3 ngày nữa. Mật khẩu được mã hóa một chiều, app không lưu mật khẩu gốc.</span>
