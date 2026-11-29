@@ -177,6 +177,8 @@ export const GAME_MODES = [
   { id: 'crossword', name: 'Ô Chữ Khóa Bí Mật', icon: '🔐', desc: 'Đúng mở một chữ của từ khóa', seconds: 25 },
   { id: 'flashcards', name: 'Thẻ Lật Học Nhóm', icon: '🃏', desc: 'Lật thẻ, trả lời và tự đánh giá mức thuộc', seconds: 0, manual: true },
   { id: 'treasure', name: 'Săn Kho Báu', icon: '🗺️', desc: 'Đúng thu thập chữ cái giải từ khóa kho báu', seconds: 20 },
+  { id: 'abc', name: 'Thể Dục ABC', icon: '🤸', desc: 'Làm động tác A/B/C/D tương ứng đáp án', seconds: 15 },
+  { id: 'paper', name: 'Chế Độ Giấy', icon: '🃏', desc: 'Học sinh giơ thẻ giấy A/B/C/D, giáo viên chốt đáp án', seconds: 0, manual: true },
 ] as const;
 
 function makeJoinCode(): string {

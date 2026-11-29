@@ -454,3 +454,15 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .fruit-options, .bubble-options { display: flex; flex-wrap: wrap; gap: 10px; }
 .fruit-options button { border-radius: 999px !important; animation: bubbleFloat 1.4s ease-in-out infinite alternate; }
 .bubble-options button { border-radius: 999px !important; animation: bubbleFloat 1.8s ease-in-out infinite alternate; }
+
+.mindmap { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.mindmap strong { background: #1d4ed8; color: #fff; padding: 10px 14px; border-radius: 999px; }
+.mind-branch { background: #dbeafe; padding: 8px 12px; border-radius: 999px; }
+.gallery3d { display: flex; gap: 18px; justify-content: center; font-size: 54px; padding: 22px; background: linear-gradient(135deg,#fef3c7,#dbeafe); border-radius: 14px; transition: transform .5s; }
+.image-hotspot { position: relative; cursor: pointer; }
+.image-hotspot img { width: 100%; border-radius: 12px; }
+.image-hotspot span { position: absolute; left: 46%; top: 42%; font-size: 34px; }
+.wordfind { display: grid; grid-template-columns: repeat(4, 44px); gap: 6px; justify-content: center; }
+.journey { display: flex; flex-wrap: wrap; gap: 8px; }
+.journey span { background: #e2e8f0; padding: 8px 12px; border-radius: 999px; }
+.journey-done { background: #bbf7d0 !important; }
