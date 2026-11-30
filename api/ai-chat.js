@@ -27,6 +27,16 @@ function modelCatalog() {
     add('gemini', 'gemini-2.0-flash', 'Gemini 2.0 Flash', true);
     add('gemini', 'gemini-flash-lite-latest', 'Gemini Flash-Lite mới nhất', true);
   }
+  // Free keyless providers: usable immediately, no teacher signup or API key needed.
+  add('kilo', 'kilo-auto/free', 'Tự chọn miễn phí (Kilo)');
+  add('kilo', 'nvidia/nemotron-3-ultra-550b-a55b:free', 'Nemotron 3 Ultra (Kilo miễn phí)');
+  add('kilo', 'nvidia/nemotron-3.5-super-vl:free', 'Nemotron 3.5 Super VL (Kilo miễn phí)', true);
+  add('kilo', 'baidu/ernie-5.5-flash-preview:free', 'ERNIE 5.5 Flash (Kilo miễn phí)');
+  add('freeai', 'qwen7b', 'Qwen 3.6 35B (Free.ai miễn phí)');
+  add('ovh', 'Qwen3.5-9B', 'Qwen3.5 9B (OVH miễn phí)');
+  add('ovh', 'gpt-oss-120b', 'GPT-OSS 120B (OVH miễn phí)');
+  add('ovh', 'Meta-Llama-3_3-70B-Instruct', 'Llama 3.3 70B (OVH miễn phí)');
+  add('ovh', 'Mistral-Small-3.2-24B-Instruct-2506', 'Mistral Small 3.2 (OVH miễn phí)');
   if (process.env.OPENROUTER_API_KEY) {
     add('openrouter', 'openrouter/free', 'Tự chọn miễn phí (OpenRouter)');
     add('openrouter', 'meta-llama/llama-3.3-70b-instruct:free', 'Llama 3.3 70B (OpenRouter)');
@@ -89,7 +99,7 @@ function systemPrompt(context) {
 async function callOpenAICompatible({ url, key, model, messages, context, image, timeoutMs = 15000, maxTokens = 900, reasoningEffort }) {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs),
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) },
     body: JSON.stringify({
       model,
       messages: [{ role: 'system', content: systemPrompt(context) }, ...messages.map((m, i) => (image && i === messages.length - 1 && m.role === 'user'
@@ -135,9 +145,12 @@ async function callCatalogModel(entry, messages, context, image) {
     mistral: { url: 'https://api.mistral.ai/v1/chat/completions', key: process.env.MISTRAL_API_KEY },
     huggingface: { url: 'https://router.huggingface.co/v1/chat/completions', key: process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY },
     openai: { url: 'https://api.openai.com/v1/chat/completions', key: process.env.OPENAI_API_KEY },
+    kilo: { url: 'https://ai-gateway.kilo.ai/api/v1/chat/completions', key: process.env.KILO_API_KEY || '', keyless: true },
+    freeai: { url: 'https://api.free.ai/v1/chat/completions', key: process.env.FREEAI_API_KEY || '', keyless: true },
+    ovh: { url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', key: process.env.OVH_API_KEY || '', keyless: true },
   };
   const route = routes[provider];
-  if (!route || !route.key) throw new Error('chưa có khóa');
+  if (!route || (!route.key && !route.keyless)) throw new Error('chưa có khóa');
   const metaOpts = provider === 'meta' ? { timeoutMs: 35000, maxTokens: 2500, reasoningEffort: 'low' } : {};
   return callOpenAICompatible({ url: route.url, key: route.key, model, messages, context, image: entry.vision ? image : null, ...metaOpts });
 }
@@ -226,7 +239,7 @@ export default async function handler(req, res) {
     return;
   }
   if (!list.length) {
-    res.status(503).json({ error: 'AI chưa bật. Thầy đặt META_MODEL_API_KEY, GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel rồi redeploy nhé.' });
+    res.status(503).json({ error: 'AI chưa bật. Thầy thử lại giúp em nhé.' });
     return;
   }
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
@@ -273,7 +286,7 @@ export default async function handler(req, res) {
     }
   }
   if (!ordered.length) {
-    res.status(503).json({ error: 'AI chưa bật. Thầy đặt META_MODEL_API_KEY, GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel rồi redeploy nhé.' });
+    res.status(503).json({ error: 'AI chưa bật. Thầy thử lại giúp em nhé.' });
     return;
   }
   if (image) ordered.sort((a, b) => Number(b.vision) - Number(a.vision));
