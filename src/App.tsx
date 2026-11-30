@@ -257,6 +257,7 @@ function gradeQuestion(q: Question, answer: unknown): { score: number; pending: 
     const ans = (answer ?? {}) as Record<string, string>;
     const expected: Record<string, boolean> = {};
     for (const m of q.correct.matchAll(/([a-d])\)\s*(Đúng|Sai)/gi)) expected[m[1].toLowerCase()] = m[2].toLowerCase() === 'đúng';
+    if (!Object.keys(expected).length) { const ds = q.correct.split(/[,;]/).map((x) => x.trim()); if (ds.length === 4 && ds.every((x) => x === 'Đ' || x === 'S')) ['a', 'b', 'c', 'd'].forEach((k, i) => { expected[k] = ds[i] === 'Đ'; }); }
     let right = 0;
     for (const k of ['a', 'b', 'c', 'd']) if (ans[k] && (ans[k] === 'Đúng') === expected[k]) right++;
     const scale = [0, 0.1, 0.25, 0.5, 1][right] ?? 0;
@@ -2150,8 +2151,8 @@ function baseChapter(chapter: string): string {
         body.push(para(en ? `${QTYPE_LABEL_EN[qt]} (${fmtPts(partPointsOf(qs), true)} points)` : `${QTYPE_LABEL[qt]} (${fmtPoints(partPointsOf(qs))} điểm)`, { bold: true, before: 120, after: 80 }));
         qs.forEach((q, i) => {
           body.push(para(`${en ? 'Question' : 'Câu'} ${i + 1}. ${stripSourcePrefix(q.content)}`, { after: 40, rich: true }));
-          const docxOpts = (q.options ?? []).map((op, oi) => `${'ABCD'[oi] ?? oi + 1}. ${stripOptionPrefix(op)}`);
-          const docxLayout = optionLayout(q.options ?? []);
+          const docxOpts = (q.options ?? []).map((op, oi) => q.qtype === 'tf' ? `${'abcd'[oi] ?? oi + 1}) ${stripOptionPrefix(op)}` : `${'ABCD'[oi] ?? oi + 1}. ${stripOptionPrefix(op)}`);
+          const docxLayout = q.qtype === 'tf' ? 1 : optionLayout(q.options ?? []);
           if (docxLayout === 4) body.push(para(docxOpts.join('        '), { indent: 360, after: 20, rich: true }));
           else if (docxLayout === 2) { body.push(para(docxOpts.slice(0, 2).join('        '), { indent: 360, after: 20, rich: true })); body.push(para(docxOpts.slice(2).join('        '), { indent: 360, after: 20, rich: true })); }
           else docxOpts.forEach((op) => body.push(para(op, { indent: 360, after: 20, rich: true })));
@@ -2272,8 +2273,8 @@ function baseChapter(chapter: string): string {
         qs.forEach((q, i) => {
           lines.push(`\\textbf{${en ? 'Question' : 'Câu'} ${i + 1}.} ${stripSourcePrefix(q.content)}`);
           if (q.options?.length) {
-            const texOpts = q.options.map((op, oi) => `\\textbf{${'ABCD'[oi] ?? oi + 1}.} ${stripOptionPrefix(op)}`);
-            const texLayout = optionLayout(q.options);
+            const texOpts = q.options.map((op, oi) => q.qtype === 'tf' ? `\\textbf{${'abcd'[oi] ?? oi + 1})} ${stripOptionPrefix(op)}` : `\\textbf{${'ABCD'[oi] ?? oi + 1}.} ${stripOptionPrefix(op)}`);
+            const texLayout = q.qtype === 'tf' ? 1 : optionLayout(q.options);
             if (texLayout === 4) lines.push(texOpts.join(' \\qquad '));
             else if (texLayout === 2) { lines.push(texOpts.slice(0, 2).join(' \\qquad ')); lines.push(texOpts.slice(2).join(' \\qquad ')); }
             else texOpts.forEach((op) => lines.push(op));
@@ -3094,7 +3095,7 @@ function baseChapter(chapter: string): string {
                           <article className="question" key={q.id}>
                             <p><strong>{en ? 'Question' : 'Câu'} {i + 1}.</strong> <MathText text={stripSourcePrefix(q.content)} /></p>
                             {q.image_url && <img className="figure" src={q.image_url} alt="Hình minh họa" />}
-                            {q.options?.length > 0 && <div className={`options-grid cols-${optionLayout(q.options)}`}>{q.options.map((op, oi) => <span key={oi}><strong>{'ABCD'[oi] ?? oi + 1}.</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
+                            {q.options?.length > 0 && <div className={`options-grid cols-${q.qtype === 'tf' ? 1 : optionLayout(q.options)}`}>{q.options.map((op, oi) => <span key={oi}><strong>{q.qtype === 'tf' ? `${'abcd'[oi] ?? oi + 1})` : `${'ABCD'[oi] ?? oi + 1}.`}</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
                           </article>
                         ))}
                       </div>
@@ -3169,7 +3170,7 @@ function baseChapter(chapter: string): string {
                       <article className="question" key={q.id}>
                         <p><strong>{en ? 'Question' : 'Câu'} {i + 1}.</strong> <MathText text={stripSourcePrefix(q.content)} /></p>
                         {q.image_url && <img className="figure" src={q.image_url} alt="Hình minh họa" />}
-                        {q.options?.length > 0 && <div className={`options-grid cols-${optionLayout(q.options)}`}>{q.options.map((op, oi) => <span key={oi}><strong>{'ABCD'[oi] ?? oi + 1}.</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
+                        {q.options?.length > 0 && <div className={`options-grid cols-${q.qtype === 'tf' ? 1 : optionLayout(q.options)}`}>{q.options.map((op, oi) => <span key={oi}><strong>{q.qtype === 'tf' ? `${'abcd'[oi] ?? oi + 1})` : `${'ABCD'[oi] ?? oi + 1}.`}</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
                         {showAnswers && <div className="answer"><p><strong>{en ? 'Answer' : 'Đáp án'}:</strong> <MathText text={q.correct} /></p>{q.explanation && <p><strong>{en ? 'Solution' : 'Lời giải'}:</strong> <MathText text={q.explanation} /></p>}</div>}
                       </article>
                     ))}
@@ -3235,6 +3236,7 @@ function baseChapter(chapter: string): string {
               <div className="content"><MathText text={q.content} /></div>
               {q.image_url && <img className="figure" src={q.image_url} alt="Hình minh họa" />}
               {q.qtype === 'single' && <div className="choices">{(q.options ?? []).map((op, oi) => <label className="check" key={oi}><input type="radio" name={`q-${q.id}`} checked={Number(answers[String(q.id)]) === oi} onChange={() => setAnswers({ ...answers, [String(q.id)]: oi })} /> <strong>{'ABCD'[oi] ?? oi + 1}.</strong> <MathText text={stripOptionPrefix(op)} /></label>)}</div>}
+              {q.qtype === 'tf' && (q.options?.length ?? 0) > 0 && <div className="options-grid cols-1">{(q.options ?? []).map((op, oi) => <span key={oi}><strong>{'abcd'[oi] ?? oi + 1})</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
               {q.qtype === 'tf' && <div className="filters">{['a', 'b', 'c', 'd'].map((k) => <label key={k}>Ý {k}<select value={String(((answers[String(q.id)] as Record<string, string> | undefined)?.[k]) ?? '')} onChange={(e) => setAnswers({ ...answers, [String(q.id)]: { ...((answers[String(q.id)] as Record<string, string> | undefined) ?? {}), [k]: e.target.value } })}><option value="">Chọn</option><option>Đúng</option><option>Sai</option></select></label>)}</div>}
               {q.qtype === 'short' && <label className="field">Đáp án<input value={String(answers[String(q.id)] ?? '')} onChange={(e) => setAnswers({ ...answers, [String(q.id)]: e.target.value })} /></label>}
               {q.qtype === 'essay' && <label className="field">Bài làm tự luận<textarea rows={6} value={String(answers[String(q.id)] ?? '')} onChange={(e) => setAnswers({ ...answers, [String(q.id)]: e.target.value })} /></label>}
@@ -3543,7 +3545,7 @@ function QuestionCard({ q, showAnswers }: { q: Question; showAnswers: boolean })
       <p className="meta">ID {q.id} · Lớp {q.grade} · {q.chapter} · Bài: {q.lesson || '—'} · Dạng: {q.dang} · {q.level} · {QTYPE_LABEL[q.qtype]} · {q.points} điểm</p>
       <div className="content"><MathText text={q.content} /></div>
       {q.image_url && <img className="figure" src={q.image_url} alt="Hình minh họa" />}
-      {q.options?.length > 0 && <div className={`options-grid cols-${optionLayout(q.options)}`}>{q.options.map((op, i) => <span key={i}><strong>{'ABCD'[i] ?? i + 1}.</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
+      {q.options?.length > 0 && <div className={`options-grid cols-${q.qtype === 'tf' ? 1 : optionLayout(q.options)}`}>{q.options.map((op, i) => <span key={i}><strong>{q.qtype === 'tf' ? `${'abcd'[i] ?? i + 1})` : `${'ABCD'[i] ?? i + 1}.`}</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
       {showAnswers && (
         <div className="answer">
           <p><strong>Đáp án:</strong> <MathText text={q.correct} /></p>
