@@ -86,8 +86,8 @@ function systemPrompt(context) {
   return `Bạn là trợ lý AI của app Toán Thầy Đôi - Love Math. Trả lời bằng tiếng Việt. Lời giải phải ngắn gọn, súc tích nhưng đầy đủ các bước chính, không lan man, không lặp ý; trình bày theo bước ngắn và kết luận đáp số rõ ràng. Mọi công thức phải nằm trong $...$ (công thức riêng dòng dùng $$...$$); chỉ dùng LaTeX đơn giản mà KaTeX hiển thị được, tuyệt đối không dùng \\hfill, không dùng ký tự toán Unicode rời rạc, không lặp lại công thức dạng chữ thường ngoài dấu $. Vectơ viết dạng $\\overrightarrow{OM}$, $\\vec{a}$. Nếu người dùng hỏi về câu hỏi/đề đang xem, hãy dựa vào ngữ cảnh sau nếu có:\n${ctx}`;
 }
 
-async function callOpenAICompatible({ url, key, model, messages, context, image }) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(15000),
+async function callOpenAICompatible({ url, key, model, messages, context, image, timeoutMs = 15000, maxTokens = 900, reasoningEffort }) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({
@@ -96,7 +96,8 @@ async function callOpenAICompatible({ url, key, model, messages, context, image 
         ? { role: 'user', content: [{ type: 'text', text: m.content }, { type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.data}` } }] }
         : m))],
       temperature: 0.3,
-      max_tokens: 900,
+      max_tokens: maxTokens,
+      ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -137,7 +138,8 @@ async function callCatalogModel(entry, messages, context, image) {
   };
   const route = routes[provider];
   if (!route || !route.key) throw new Error('chưa có khóa');
-  return callOpenAICompatible({ url: route.url, key: route.key, model, messages, context, image: entry.vision ? image : null });
+  const metaOpts = provider === 'meta' ? { timeoutMs: 35000, maxTokens: 2500, reasoningEffort: 'low' } : {};
+  return callOpenAICompatible({ url: route.url, key: route.key, model, messages, context, image: entry.vision ? image : null, ...metaOpts });
 }
 
 export default async function handler(req, res) {
