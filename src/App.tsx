@@ -2437,10 +2437,25 @@ function baseChapter(chapter: string): string {
     img.src = URL.createObjectURL(file);
   }
 
+  function openMuseAi(prompt?: string) {
+    const text = (prompt ?? '').trim();
+    if (text) { try { void navigator.clipboard?.writeText(text); } catch { /* ignore */ } }
+    window.open('https://muse.ai', '_blank', 'noopener,noreferrer');
+  }
+
   async function sendAi() {
     const text = aiInput.trim() || (aiImage ? 'Giải bài tập trong ảnh này giúp em, trình bày lời giải rõ ràng.' : '');
     if (!text || aiBusy) return;
     const next = [...aiMessages, { role: 'user' as const, content: aiImage ? `${text} (kèm ảnh bài tập)` : text }];
+    if (aiModel === 'muse-ai') {
+      const ctx = aiContext();
+      openMuseAi(ctx ? `${text}\n\nNgữ cảnh câu hỏi/đề đang xem:\n${ctx}` : text);
+      setAiMessages([...next, { role: 'assistant', content: 'Em đã mở Muse.ai trong thẻ mới và sao chép câu hỏi của thầy (kèm ngữ cảnh đang xem). Thầy dán vào Muse.ai để hỏi sâu hơn nhé.' }]);
+      setAiInput('');
+      setAiImage(null);
+      setAiStatus('AI: Muse.ai');
+      return;
+    }
     const image = aiImage ? { mimeType: aiImage.mimeType, data: aiImage.data } : undefined;
     setAiMessages(next);
     setAiInput('');
@@ -3526,11 +3541,13 @@ function baseChapter(chapter: string): string {
         <section className="ai-panel no-print">
           <div className="ai-head"><strong>Chat AI Toán</strong><span>{aiStatus}</span><button onClick={() => setAiOpen(false)}>×</button></div>
           <label className="ai-model-picker">Mô hình AI
-            <select value={aiModel} onChange={(e) => { setAiModel(e.target.value); try { localStorage.setItem('toan-thpt-ai-model', e.target.value); } catch { /* ignore */ } }}>
+            <select value={aiModel} onChange={(e) => { setAiModel(e.target.value); if (e.target.value === 'muse-ai') setAiStatus('AI: Muse.ai — bấm Gửi để mở trang Muse'); try { localStorage.setItem('toan-thpt-ai-model', e.target.value); } catch { /* ignore */ } }}>
               <option value="auto">Tự động (miễn phí tốt nhất)</option>
+              <option value="muse-ai">Muse.ai (mở trang Muse để hỏi sâu hơn)</option>
               {aiModels.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           </label>
+          <div className="filters"><button onClick={() => openMuseAi(aiInput.trim())}>Mở Muse.ai</button></div>
           <div className="ai-messages">{aiMessages.map((m, i) => <div key={i} className={`ai-msg ${m.role}`}><MathText text={m.content} /></div>)}{aiBusy && <div className="ai-msg assistant">AI đang trả lời…</div>}</div>
           {aiImage && <div className="ai-preview"><img src={aiImage.preview} alt="Ảnh bài tập" style={{ maxWidth: 120, borderRadius: 8 }} /><button onClick={() => setAiImage(null)}>Bỏ ảnh</button></div>}<div className="ai-input"><label className="ai-attach">📷 Ảnh<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pickAiImage(f); e.target.value = ''; }} /></label><textarea rows={2} value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder="Hỏi AI về bài toán, đề thi, cách giải…" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendAi(); } }} /><button className="primary" onClick={() => void sendAi()} disabled={aiBusy}>Gửi</button></div>
         </section>
