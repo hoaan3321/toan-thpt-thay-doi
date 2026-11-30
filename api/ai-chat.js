@@ -102,7 +102,7 @@ async function callOpenAICompatible({ url, key, model, messages, context, image,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.message || `AI HTTP ${res.status}`);
-  return cleanAiText(data?.choices?.[0]?.message?.content || '');
+  return { text: cleanAiText(data?.choices?.[0]?.message?.content || ''), usage: data?.usage || null };
 }
 
 async function callGemini({ key, model, messages, context, image }) {
@@ -119,7 +119,7 @@ async function callGemini({ key, model, messages, context, image }) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
-  return cleanAiText(data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '');
+  return { text: cleanAiText(data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || ''), usage: null };
 }
 
 async function callCatalogModel(entry, messages, context, image) {
@@ -161,7 +161,7 @@ async function getMuseAccess(req) {
     if (!userRes.ok) return denied;
     const user = await userRes.json().catch(() => null);
     if (!user?.id) return denied;
-    const profileRes = await fetch(`${cfg.url}/rest/v1/profiles?select=role,muse_ai_access,muse_daily_limit&user_id=eq.${encodeURIComponent(user.id)}`, { headers, signal: AbortSignal.timeout(8000) });
+    const profileRes = await fetch(`${cfg.url}/rest/v1/profiles?select=role,muse_ai_access,muse_daily_limit,muse_token_balance&user_id=eq.${encodeURIComponent(user.id)}`, { headers, signal: AbortSignal.timeout(8000) });
     if (!profileRes.ok) return denied;
     const rows = await profileRes.json().catch(() => []);
     const profile = Array.isArray(rows) ? rows[0] : null;
@@ -170,9 +170,27 @@ async function getMuseAccess(req) {
     let usage = null;
     const usageRes = await fetch(`${cfg.url}/rest/v1/rpc/my_muse_usage`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(8000) });
     if (usageRes.ok) usage = await usageRes.json().catch(() => null);
-    return { allowed: Boolean(admin || profile.muse_ai_access), admin, usage, token };
+    return { allowed: Boolean(admin || profile.muse_ai_access || Number(profile.muse_token_balance || 0) > 0), admin, usage, token };
   } catch {
     return denied;
+  }
+}
+
+async function deductMuseTokens(access, tokens) {
+  if (access.admin) return { allowed: true, admin: true };
+  const cfg = supabaseConfig();
+  if (!access.token || !cfg.url || !cfg.anon || !tokens) return null;
+  try {
+    const res = await fetch(`${cfg.url}/rest/v1/rpc/deduct_muse_tokens`, {
+      method: 'POST',
+      headers: { apikey: cfg.anon, Authorization: `Bearer ${access.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_tokens: Math.max(0, Math.floor(Number(tokens) || 0)) }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
   }
 }
 
@@ -265,9 +283,15 @@ export default async function handler(req, res) {
   }
   for (const entry of ordered) {
     try {
-      const text = await callCatalogModel(entry, messages, context, image);
+      const result = await callCatalogModel(entry, messages, context, image);
+      const text = result?.text || '';
       if (text.trim()) {
-        res.status(200).json({ text: text.trim(), provider: entry.provider, model: entry.id, modelLabel: entry.label, museUsage: quota || access.usage || null });
+        let museUsage = quota || access.usage || null;
+        if (entry.provider === 'meta' && result?.usage?.total_tokens) {
+          const deducted = await deductMuseTokens(access, result.usage.total_tokens);
+          if (deducted) museUsage = { ...(museUsage || {}), ...deducted, tokens_charged: result.usage.total_tokens };
+        }
+        res.status(200).json({ text: text.trim(), provider: entry.provider, model: entry.id, modelLabel: entry.label, museUsage });
         return;
       }
       errors.push(`${entry.label}: empty`);

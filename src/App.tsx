@@ -59,6 +59,8 @@ interface Profile {
   english_requested: boolean;
   muse_ai_access?: boolean;
   muse_daily_limit?: number;
+  muse_token_balance?: number;
+  muse_tokens_used?: number;
   trial_ends_at: string;
   created_at: string;
   referral_code?: string | null;
@@ -75,6 +77,8 @@ interface PaymentRequest {
   email: string;
   package_days: number;
   amount: number;
+  product_type?: string;
+  token_amount?: number;
   status: 'pending' | 'approved' | 'rejected' | 'paid';
   note: string;
   transfer_code?: string | null;
@@ -92,6 +96,8 @@ interface PaymentTransaction {
   email: string;
   amount: number;
   package_days: number;
+  product_type?: string;
+  token_amount?: number;
   status: string;
   provider: string;
   provider_ref: string;
@@ -105,6 +111,16 @@ const PAYMENT_PACKAGES = [
   { days: 7, amount: 49000, officialAmount: 79000, label: 'Gói 7 ngày', desc: 'Gia hạn full tính năng trong 7 ngày.' },
   { days: 30, amount: 99000, officialAmount: 160000, label: 'Gói 30 ngày', desc: 'Gia hạn full tính năng trong 30 ngày, tiết kiệm hơn gói 7 ngày.' },
 ];
+
+const MUSE_TOKEN_PACKAGES = [
+  { tokens: 100000, amount: 19000, label: 'Muse 100.000 token', desc: 'Dùng Muse AI theo token thật, trừ dần sau mỗi câu trả lời.' },
+  { tokens: 300000, amount: 49000, label: 'Muse 300.000 token', desc: 'Gói tiết kiệm cho người dùng Muse AI thường xuyên.' },
+  { tokens: 1000000, amount: 129000, label: 'Muse 1.000.000 token', desc: 'Gói lớn cho giáo viên dùng Muse AI nhiều.' },
+];
+
+function paymentProductLabel(req: { product_type?: string; token_amount?: number; package_days: number }) {
+  return req.product_type === 'muse_tokens' ? `Gói token Muse ${(req.token_amount ?? 0).toLocaleString('vi-VN')} token` : `Gói ${req.package_days} ngày`;
+}
 
 function paymentPackagePrice(pack: (typeof PAYMENT_PACKAGES)[number], now = Date.now()) {
   return now >= OFFICIAL_PRICE_START ? pack.officialAmount : pack.amount;
@@ -739,9 +755,10 @@ export default function App() {
   const [recoveryToken, setRecoveryToken] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [userSearch, setUserSearch] = useState(''); const [grantDays, setGrantDays] = useState<Record<string, string>>({}); const [museLimits, setMuseLimits] = useState<Record<string, string>>({}); const [adminUserMsg, setAdminUserMsg] = useState('');
+  const [userSearch, setUserSearch] = useState(''); const [grantDays, setGrantDays] = useState<Record<string, string>>({}); const [museLimits, setMuseLimits] = useState<Record<string, string>>({}); const [museTokenAdds, setMuseTokenAdds] = useState<Record<string, string>>({}); const [adminUserMsg, setAdminUserMsg] = useState('');
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   const [paymentPackage, setPaymentPackage] = useState(30);
+  const [museTokenPackage, setMuseTokenPackage] = useState(100000);
   const [paymentMsg, setPaymentMsg] = useState('');
   const [paymentTransactions, setPaymentTransactions] = useState<PaymentTransaction[]>([]);
   const [paymentLastCheck, setPaymentLastCheck] = useState('');
@@ -822,7 +839,7 @@ export default function App() {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState('Đang kiểm tra AI…');
   const [aiModels, setAiModels] = useState<{ id: string; label: string; provider: string }[]>([]);
-  const [aiMuseUsage, setAiMuseUsage] = useState<{ allowed?: boolean; admin?: boolean; used?: number; limit?: number | null; remaining?: number | null } | null>(null);
+  const [aiMuseUsage, setAiMuseUsage] = useState<{ allowed?: boolean; admin?: boolean; used?: number; limit?: number | null; remaining?: number | null; token_balance?: number | null; tokens_charged?: number } | null>(null);
   const [aiModel, setAiModel] = useState(() => { try { return localStorage.getItem('toan-thpt-ai-model') || 'auto'; } catch { return 'auto'; } });
   const [aiMessages, setAiMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([{ role: 'assistant', content: 'Thầy hỏi em về bài toán, cách tạo đề hoặc gửi ảnh bài tập để em giải nhé.' }]);
   const [aiImage, setAiImage] = useState<{ mimeType: string; data: string; preview: string } | null>(null);
@@ -873,7 +890,8 @@ export default function App() {
   const hasTimedFull = inTrial;
   const hasFull = Boolean(isAdmin || profile?.full_access || hasTimedFull);
   const hasEnglish = Boolean(profile?.english_access || hasFull);
-  const canUseMuseAi = Boolean(isAdmin || profile?.muse_ai_access);
+  const museTokenBalance = profile?.muse_token_balance ?? 0;
+  const canUseMuseAi = Boolean(isAdmin || profile?.muse_ai_access || museTokenBalance > 0);
   const museDailyLimit = profile?.muse_daily_limit ?? 20;
   const canTeach = Boolean(isTeacher && hasFull);
   const isFreeLimited = Boolean(session && profile && !hasFull);
@@ -1031,15 +1049,18 @@ export default function App() {
     setPaymentMsg('Đã kiểm tra thanh toán. Nếu giao dịch đã hoàn thành, thời hạn tài khoản sẽ tự cập nhật ngay tại đây.');
   }
 
-  async function createPaymentRequest() {
-    if (!session?.user?.id) { setPaymentMsg('Bạn đăng nhập trước rồi chọn gói gia hạn nhé.'); return; }
+  async function createPaymentRequest(product: 'full_days' | 'muse_tokens' = 'full_days') {
+    if (!session?.user?.id) { setPaymentMsg('Bạn đăng nhập trước rồi chọn gói nhé.'); return; }
     const pack = PAYMENT_PACKAGES.find((x) => x.days === paymentPackage) ?? PAYMENT_PACKAGES[1];
-    const amount = paymentPackagePrice(pack);
+    const tokenPack = MUSE_TOKEN_PACKAGES.find((x) => x.tokens === museTokenPackage) ?? MUSE_TOKEN_PACKAGES[0];
+    const amount = product === 'muse_tokens' ? tokenPack.amount : paymentPackagePrice(pack);
     const transferCode = `TTH${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const note = transferCode;
     try {
-      await supabaseInsert<PaymentRequest[]>('payment_requests', { user_id: session.user.id, email: session.user.email ?? '', package_days: pack.days, amount, status: 'pending', note, transfer_code: transferCode }, true);
-      setPaymentMsg(`Đã tạo giao dịch ${pack.label} — ${amount.toLocaleString('vi-VN')}đ. Quét QR bên dưới hoặc chuyển khoản với nội dung: ${transferCode}. App tự kiểm tra mỗi 10 giây; khi thanh toán hoàn thành, hệ thống tự cộng ${pack.days} ngày.`);
+      await supabaseInsert<PaymentRequest[]>('payment_requests', { user_id: session.user.id, email: session.user.email ?? '', package_days: product === 'muse_tokens' ? 0 : pack.days, amount, product_type: product, token_amount: product === 'muse_tokens' ? tokenPack.tokens : 0, status: 'pending', note, transfer_code: transferCode }, true);
+      setPaymentMsg(product === 'muse_tokens'
+        ? `Đã tạo giao dịch ${tokenPack.label} — ${amount.toLocaleString('vi-VN')}đ. Quét QR bên dưới hoặc chuyển khoản với nội dung: ${transferCode}. Khi thanh toán hoàn thành, hệ thống tự cộng ${tokenPack.tokens.toLocaleString('vi-VN')} token Muse.`
+        : `Đã tạo giao dịch ${pack.label} — ${amount.toLocaleString('vi-VN')}đ. Quét QR bên dưới hoặc chuyển khoản với nội dung: ${transferCode}. App tự kiểm tra mỗi 10 giây; khi thanh toán hoàn thành, hệ thống tự cộng ${pack.days} ngày.`);
       await loadPaymentRequests();
     } catch (e) { setPaymentMsg(e instanceof Error ? e.message : String(e)); }
   }
@@ -1053,10 +1074,16 @@ export default function App() {
       const currentEnd = target ? new Date(target.trial_ends_at).getTime() : 0;
       const base = Math.max(Date.now(), Number.isFinite(currentEnd) ? currentEnd : 0);
       const balanceAfter = paymentRequests.filter((r) => r.user_id === req.user_id && (r.status === 'paid' || r.status === 'approved')).reduce((sum, r) => sum + Number(r.amount || 0), 0) + Number(req.amount || 0);
-      await updateProfile(req.user_id, { trial_ends_at: new Date(base + req.package_days * 86400000).toISOString() });
+      if (req.product_type === 'muse_tokens') {
+        await updateProfile(req.user_id, { muse_ai_access: true, muse_token_balance: (target?.muse_token_balance ?? 0) + (req.token_amount ?? 0) });
+      } else {
+        await updateProfile(req.user_id, { trial_ends_at: new Date(base + req.package_days * 86400000).toISOString() });
+      }
       await supabaseUpdate('payment_requests', eqParams({ id: req.id }), { status: 'paid', paid_at: new Date().toISOString(), approved_at: new Date().toISOString(), transaction_ref: `MANUAL-${req.id}`, balance_after: balanceAfter }, true);
-      await supabaseInsert('payment_transactions', { payment_request_id: req.id, user_id: req.user_id, email: req.email, amount: req.amount, package_days: req.package_days, status: 'paid', provider: 'manual', provider_ref: `MANUAL-${req.id}`, transfer_code: req.transfer_code ?? req.note ?? '', balance_after: balanceAfter }, true).catch(() => null);
-      setPaymentMsg(`Thanh toán đã hoàn thành: đã gia hạn ${req.package_days} ngày cho ${req.email}. Số dư giao dịch sau thanh toán: ${balanceAfter.toLocaleString('vi-VN')}đ.`);
+      await supabaseInsert('payment_transactions', { payment_request_id: req.id, user_id: req.user_id, email: req.email, amount: req.amount, package_days: req.package_days, product_type: req.product_type ?? 'full_days', token_amount: req.token_amount ?? 0, status: 'paid', provider: 'manual', provider_ref: `MANUAL-${req.id}`, transfer_code: req.transfer_code ?? req.note ?? '', balance_after: balanceAfter }, true).catch(() => null);
+      setPaymentMsg(req.product_type === 'muse_tokens'
+        ? `Thanh toán đã hoàn thành: đã cộng ${(req.token_amount ?? 0).toLocaleString('vi-VN')} token Muse cho ${req.email}. Số dư giao dịch sau thanh toán: ${balanceAfter.toLocaleString('vi-VN')}đ.`
+        : `Thanh toán đã hoàn thành: đã gia hạn ${req.package_days} ngày cho ${req.email}. Số dư giao dịch sau thanh toán: ${balanceAfter.toLocaleString('vi-VN')}đ.`);
       await loadPaymentRequests();
     } catch (e) { setPaymentMsg(e instanceof Error ? e.message : String(e)); }
   }
@@ -3398,9 +3425,23 @@ function baseChapter(chapter: string): string {
               })}
             </div>
             {session && <div className="filters"><button className="primary" onClick={() => void createPaymentRequest()}>Tạo giao dịch gia hạn {paymentPackage} ngày</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button><span className="muted">Sau khi tạo giao dịch, quét QR bên dưới để chuyển đúng số tiền và đúng mã giao dịch. App tự kiểm tra mỗi 10 giây; thanh toán hoàn thành là full tính năng mở ngay.</span></div>}
-            {session && (() => { const own = isAdmin ? paymentRequests : paymentRequests.filter((r) => r.user_id === session.user?.id); const paidTotal = own.filter((r) => r.status === 'paid' || r.status === 'approved').reduce((sum, r) => sum + Number(r.amount || 0), 0); const pending = own.filter((r) => r.status === 'pending').length; const daysLeft = profile ? Math.max(0, Math.ceil((new Date(profile.trial_ends_at).getTime() - Date.now()) / 86400000)) : 0; return <div className="grid"><section className="card"><h3>Số dư đã thanh toán</h3><p className="big">{paidTotal.toLocaleString('vi-VN')}đ</p></section><section className="card"><h3>Thời hạn full còn lại</h3><p className="big">{isAdmin || profile?.full_access ? 'Vĩnh viễn' : `${daysLeft} ngày`}</p></section><section className="card"><h3>Giao dịch chờ hoàn thành</h3><p className="big">{pending}</p><p className="muted">Kiểm tra lần cuối: {paymentLastCheck || '—'}</p></section></div>; })()}
+            <h3>Gói token Muse AI</h3>
+            <p className="muted">Mua token để dùng Muse AI theo lượng token thật. Thanh toán hoàn thành, hệ thống tự cộng token và mở quyền Muse AI cho tài khoản. Token không hết hạn theo gói ngày.</p>
+            <div className="grid">
+              {MUSE_TOKEN_PACKAGES.map((pack) => (
+                <article className={`card package-card ${museTokenPackage === pack.tokens ? 'selected' : ''}`} key={pack.tokens}>
+                  <h3>{pack.label}</h3>
+                  <p className="big">{pack.amount.toLocaleString('vi-VN')}đ</p>
+                  <p className="muted">{pack.desc}</p>
+                  <p className="meta">≈ {Math.round(pack.amount / (pack.tokens / 10000)).toLocaleString('vi-VN')}đ / 10.000 token</p>
+                  <button className={museTokenPackage === pack.tokens ? 'primary' : ''} onClick={() => setMuseTokenPackage(pack.tokens)}>{museTokenPackage === pack.tokens ? 'Đang chọn' : 'Chọn gói token này'}</button>
+                </article>
+              ))}
+            </div>
+            {session && <div className="filters"><button className="primary" onClick={() => void createPaymentRequest('muse_tokens')}>Tạo giao dịch mua {museTokenPackage.toLocaleString('vi-VN')} token Muse</button><span className="muted">Số dư token Muse hiện tại: {isAdmin ? 'Quản trị không giới hạn' : `${museTokenBalance.toLocaleString('vi-VN')} token`}.</span></div>}
+            {session && (() => { const own = isAdmin ? paymentRequests : paymentRequests.filter((r) => r.user_id === session.user?.id); const paidTotal = own.filter((r) => r.status === 'paid' || r.status === 'approved').reduce((sum, r) => sum + Number(r.amount || 0), 0); const pending = own.filter((r) => r.status === 'pending').length; const daysLeft = profile ? Math.max(0, Math.ceil((new Date(profile.trial_ends_at).getTime() - Date.now()) / 86400000)) : 0; return <div className="grid"><section className="card"><h3>Số dư đã thanh toán</h3><p className="big">{paidTotal.toLocaleString('vi-VN')}đ</p></section><section className="card"><h3>Thời hạn full còn lại</h3><p className="big">{isAdmin || profile?.full_access ? 'Vĩnh viễn' : `${daysLeft} ngày`}</p></section><section className="card"><h3>Giao dịch chờ hoàn thành</h3><p className="big">{pending}</p><p className="muted">Kiểm tra lần cuối: {paymentLastCheck || '—'}</p></section><section className="card"><h3>Token Muse còn lại</h3><p className="big">{isAdmin ? 'Không giới hạn' : museTokenBalance.toLocaleString('vi-VN')}</p></section></div>; })()}
             {session && profile?.referral_code && <section className="card"><h3>Giới thiệu bạn bè — cả hai cùng được thêm 3 ngày full</h3><p>Mã giới thiệu của bạn: <span className="payment-code">{profile.referral_code}</span></p><p className="muted">Bạn bè đăng ký và nhập đúng mã của bạn trong 7 ngày đầu sẽ được thêm 3 ngày full tính năng, bạn cũng được thêm 3 ngày (tối đa 10 lượt nhận thưởng). Đã giới thiệu: {profile.referral_count ?? 0} người.</p><div className="filters"><button onClick={() => void copyReferralText(profile.referral_code!, 'mã giới thiệu')}>Sao chép mã</button><button onClick={() => void copyReferralText(`${window.location.origin}${window.location.pathname}?ref=${profile.referral_code}`, 'link giới thiệu')}>Sao chép link giới thiệu</button></div>{!profile.referred_by && <div className="filters"><label>Mã giới thiệu của người giới thiệu bạn<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã để được thêm 3 ngày full" /></label><button className="primary" onClick={() => void applyReferralCode(referralInput)}>Áp dụng mã</button></div>}{referralMsg && <p className="notice">{referralMsg}</p>}</section>}
-            {session && (() => { const ownPending = paymentRequests.find((r) => r.user_id === session.user?.id && r.status === 'pending'); if (!ownPending) return null; const code = ownPending.transfer_code || ownPending.note; const qrUrl = paymentQrUrl(paymentSettings, ownPending); const maskedAccount = paymentSettings?.account_number ? `••••${paymentSettings.account_number.slice(-4)}` : ''; return <section className="card payment-qr"><h3>Quét QR để thanh toán</h3>{qrUrl ? <><img src={qrUrl} alt={`QR thanh toán ${code}`} /><p><strong>{ownPending.amount.toLocaleString('vi-VN')}đ</strong> · Gói {ownPending.package_days} ngày</p><p className="meta">{paymentSettings?.bank_id} · {maskedAccount}{paymentSettings?.account_name ? ` · ${paymentSettings.account_name}` : ''}</p><p>Nội dung chuyển khoản: <span className="payment-code">{code}</span></p><div className="filters"><button onClick={() => void navigator.clipboard?.writeText(code)}>Sao chép mã</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button></div></> : <p className="notice">QR chưa sẵn sàng vì quản trị chưa nhập tài khoản nhận tiền. Giao dịch vẫn chờ với mã <span className="payment-code">{code}</span>.</p>}</section>; })()}
+            {session && (() => { const ownPending = paymentRequests.find((r) => r.user_id === session.user?.id && r.status === 'pending'); if (!ownPending) return null; const code = ownPending.transfer_code || ownPending.note; const qrUrl = paymentQrUrl(paymentSettings, ownPending); const maskedAccount = paymentSettings?.account_number ? `••••${paymentSettings.account_number.slice(-4)}` : ''; return <section className="card payment-qr"><h3>Quét QR để thanh toán</h3>{qrUrl ? <><img src={qrUrl} alt={`QR thanh toán ${code}`} /><p><strong>{ownPending.amount.toLocaleString('vi-VN')}đ</strong> · {paymentProductLabel(ownPending)}</p><p className="meta">{paymentSettings?.bank_id} · {maskedAccount}{paymentSettings?.account_name ? ` · ${paymentSettings.account_name}` : ''}</p><p>Nội dung chuyển khoản: <span className="payment-code">{code}</span></p><div className="filters"><button onClick={() => void navigator.clipboard?.writeText(code)}>Sao chép mã</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button></div></> : <p className="notice">QR chưa sẵn sàng vì quản trị chưa nhập tài khoản nhận tiền. Giao dịch vẫn chờ với mã <span className="payment-code">{code}</span>.</p>}</section>; })()}
             {isAdmin && <section className="card"><h3>Cấu hình QR nhận tiền</h3><div className="filters"><label>Mã ngân hàng<input value={paymentBankId} onChange={(e) => setPaymentBankId(e.target.value)} placeholder="TPB" /></label><label>Số tài khoản nhận tiền<input value={paymentAccountNumber} onChange={(e) => setPaymentAccountNumber(e.target.value)} placeholder="Nhập số tài khoản TPBank" inputMode="numeric" /></label><label>Tên chủ tài khoản<input value={paymentAccountName} onChange={(e) => setPaymentAccountName(e.target.value)} placeholder="Y DOI BOL" /></label><button className="primary" onClick={() => void savePaymentSettings()}>Lưu cấu hình QR</button></div>{paymentSettingsMsg && <p className="notice">{paymentSettingsMsg}</p>}</section>}
             {paymentMsg && <p className="notice">{paymentMsg}</p>}
           </section>
@@ -3408,12 +3449,12 @@ function baseChapter(chapter: string): string {
             <h3>{isAdmin ? 'Yêu cầu thanh toán/gia hạn' : 'Lịch sử yêu cầu của bạn'}</h3>
             {!session && <p className="muted">Đăng nhập để xem lịch sử yêu cầu gia hạn.</p>}
             {session && paymentRequests.length === 0 && <p className="muted">Chưa có yêu cầu gia hạn nào.</p>}
-            {paymentTransactions.length > 0 && <><h3>Sổ giao dịch</h3>{paymentTransactions.map((tx) => <article className="question" key={tx.id}><p><strong>{tx.email}</strong> · +{Number(tx.amount).toLocaleString('vi-VN')}đ · Gói {tx.package_days} ngày · {tx.status === 'paid' ? 'Hoàn thành' : tx.status}</p><p className="meta">{new Date(tx.created_at).toLocaleString('vi-VN')} · Mã: {tx.transfer_code || '—'} · Số dư sau giao dịch: {tx.balance_after ? `${Number(tx.balance_after).toLocaleString('vi-VN')}đ` : '—'}</p></article>)}</>}
+            {paymentTransactions.length > 0 && <><h3>Sổ giao dịch</h3>{paymentTransactions.map((tx) => <article className="question" key={tx.id}><p><strong>{tx.email}</strong> · +{Number(tx.amount).toLocaleString('vi-VN')}đ · {paymentProductLabel(tx)} · {tx.status === 'paid' ? 'Hoàn thành' : tx.status}</p><p className="meta">{new Date(tx.created_at).toLocaleString('vi-VN')} · Mã: {tx.transfer_code || '—'} · Số dư sau giao dịch: {tx.balance_after ? `${Number(tx.balance_after).toLocaleString('vi-VN')}đ` : '—'}</p></article>)}</>}
             {paymentRequests.map((req) => (
               <article className="question" key={req.id}>
-                <p><strong>{req.email}</strong> · Gói {req.package_days} ngày · {req.amount.toLocaleString('vi-VN')}đ · {req.status === 'pending' ? 'Chờ xác nhận' : req.status === 'approved' ? 'Đã gia hạn' : req.status === 'paid' ? 'Đã thanh toán' : 'Đã từ chối'}</p>
+                <p><strong>{req.email}</strong> · {paymentProductLabel(req)} · {req.amount.toLocaleString('vi-VN')}đ · {req.status === 'pending' ? 'Chờ xác nhận' : req.status === 'approved' ? 'Đã gia hạn' : req.status === 'paid' ? 'Đã thanh toán' : 'Đã từ chối'}</p>
                 <p className="meta">{new Date(req.created_at).toLocaleString('vi-VN')} · Mã giao dịch: {req.transfer_code || req.note}{req.balance_after ? ` · Số dư sau giao dịch: ${Number(req.balance_after).toLocaleString('vi-VN')}đ` : ''}</p>
-                {isAdmin && req.status === 'pending' && <div className="filters"><button className="primary" onClick={() => void approvePaymentRequest(req)}>Xác nhận đã nhận tiền & gia hạn</button><button onClick={() => void rejectPaymentRequest(req)}>Từ chối</button></div>}
+                {isAdmin && req.status === 'pending' && <div className="filters"><button className="primary" onClick={() => void approvePaymentRequest(req)}>Xác nhận đã nhận tiền</button><button onClick={() => void rejectPaymentRequest(req)}>Từ chối</button></div>}
               </article>
             ))}
           </section>
@@ -3456,6 +3497,7 @@ function baseChapter(chapter: string): string {
                   <section className="card"><h3>Giao dịch đang chờ</h3><p className="big">{paymentRequests.filter((r) => r.status === 'pending').length}</p></section>
                   <section className="card"><h3>Gói 7 ngày đã bán</h3><p className="big">{paidReqs.filter((r) => r.package_days === 7).length}</p></section>
                   <section className="card"><h3>Gói 30 ngày đã bán</h3><p className="big">{paidReqs.filter((r) => r.package_days === 30).length}</p></section>
+                  <section className="card"><h3>Gói token Muse đã bán</h3><p className="big">{paidReqs.filter((r) => r.product_type === 'muse_tokens').length}</p><p className="muted">{paidReqs.filter((r) => r.product_type === 'muse_tokens').reduce((sum, r) => sum + (r.token_amount ?? 0), 0).toLocaleString('vi-VN')} token</p></section>
                   <section className="card"><h3>Sắp hết hạn (≤3 ngày)</h3><p className="big">{expiringSoon.length}</p></section>
                   <section className="card"><h3>Đăng ký qua giới thiệu</h3><p className="big">{profiles.filter((pr) => pr.referred_by).length}</p></section>
                 </div>
@@ -3490,13 +3532,15 @@ function baseChapter(chapter: string): string {
             return (
             <section className="card" key={pr.user_id}>
               <p><strong>{pr.email}</strong> · {pr.role === 'admin' ? 'Quản trị' : pr.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}</p>
-              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'} · Muse AI: {pr.role === 'admin' ? 'Quản trị (không giới hạn)' : pr.muse_ai_access ? `Có · giới hạn ${pr.muse_daily_limit ?? 20} lượt/ngày` : 'Chưa được phép'} · Mã giới thiệu: {pr.referral_code ?? '—'} · Đã giới thiệu {pr.referral_count ?? 0} người · IP gần nhất: {pr.last_ip ?? '—'}</p>
+              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'} · Muse AI: {pr.role === 'admin' ? 'Quản trị (không giới hạn)' : pr.muse_ai_access || (pr.muse_token_balance ?? 0) > 0 ? `Có · giới hạn ${pr.muse_daily_limit ?? 20} lượt/ngày · token còn ${(pr.muse_token_balance ?? 0).toLocaleString('vi-VN')}` : 'Chưa được phép'} · Mã giới thiệu: {pr.referral_code ?? '—'} · Đã giới thiệu {pr.referral_count ?? 0} người · IP gần nhất: {pr.last_ip ?? '—'}</p>
               {pr.role !== 'admin' && <div className="filters">
                 <button onClick={() => void updateProfile(pr.user_id, { full_access: !pr.full_access })}>{pr.full_access ? 'Thu hồi full vĩnh viễn' : 'Cấp full vĩnh viễn'}</button>
                 <button onClick={() => void updateProfile(pr.user_id, { english_access: !pr.english_access, english_requested: false })}>{pr.english_access ? 'Thu hồi tiếng Anh' : 'Cấp tiếng Anh'}</button>
                 <button onClick={() => void updateProfile(pr.user_id, { muse_ai_access: !pr.muse_ai_access })}>{pr.muse_ai_access ? 'Thu hồi Muse AI' : 'Cấp Muse AI'}</button>
                 <label>Giới hạn Muse/ngày<input type="number" min={0} max={500} value={museLimits[pr.user_id] ?? String(pr.muse_daily_limit ?? 20)} onChange={(e) => setMuseLimits({ ...museLimits, [pr.user_id]: e.target.value })} /></label>
                 <button onClick={() => void updateProfile(pr.user_id, { muse_daily_limit: Math.max(0, Math.min(500, Number(museLimits[pr.user_id] ?? pr.muse_daily_limit ?? 20) || 0)) })}>Lưu giới hạn Muse</button>
+                <label>Cộng token Muse<input type="number" min={0} max={10000000} value={museTokenAdds[pr.user_id] ?? '100000'} onChange={(e) => setMuseTokenAdds({ ...museTokenAdds, [pr.user_id]: e.target.value })} /></label>
+                <button onClick={() => void updateProfile(pr.user_id, { muse_ai_access: true, muse_token_balance: (pr.muse_token_balance ?? 0) + Math.max(0, Math.min(10000000, Number(museTokenAdds[pr.user_id] ?? 100000) || 0)) })}>Cộng token</button>
                 <button onClick={() => void updateProfile(pr.user_id, { role: pr.role === 'teacher' ? 'student' : 'teacher' })}>Đổi vai trò</button>
                 <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, 3)}>Cấp full 3 ngày</button>
                 <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, 7)}>Gia hạn +7 ngày</button>
@@ -3566,7 +3610,7 @@ function baseChapter(chapter: string): string {
             </select>
           </label>
           <div className="filters"><button onClick={() => openMuseAi(aiInput.trim())}>Mở Muse.ai</button></div>
-          {!canUseMuseAi ? <p className="muted">Muse AI chỉ dành cho tài khoản được quản trị cho phép. Bạn vẫn dùng được Gemini.</p> : !isAdmin ? <p className="muted">Muse AI: giới hạn {museDailyLimit} lượt/ngày{aiMuseUsage?.remaining != null ? ` · còn ${aiMuseUsage.remaining} lượt hôm nay` : ''}.</p> : <p className="muted">Muse AI: quản trị không bị giới hạn lượt.</p>}
+          {!canUseMuseAi ? <p className="muted">Muse AI chỉ dành cho tài khoản được quản trị cho phép hoặc đã mua token Muse. Bạn vẫn dùng được Gemini.</p> : !isAdmin ? <p className="muted">Muse AI: token còn {(aiMuseUsage?.token_balance ?? museTokenBalance).toLocaleString('vi-VN')} · giới hạn {museDailyLimit} lượt/ngày{aiMuseUsage?.remaining != null ? ` · còn ${aiMuseUsage.remaining} lượt hôm nay` : ''}.</p> : <p className="muted">Muse AI: quản trị không bị giới hạn lượt.</p>}
           <div className="ai-messages">{aiMessages.map((m, i) => <div key={i} className={`ai-msg ${m.role}`}><MathText text={m.content} /></div>)}{aiBusy && <div className="ai-msg assistant">AI đang trả lời…</div>}</div>
           {aiImage && <div className="ai-preview"><img src={aiImage.preview} alt="Ảnh bài tập" style={{ maxWidth: 120, borderRadius: 8 }} /><button onClick={() => setAiImage(null)}>Bỏ ảnh</button></div>}<div className="ai-input"><label className="ai-attach">📷 Ảnh<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pickAiImage(f); e.target.value = ''; }} /></label><textarea rows={2} value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder="Hỏi AI về bài toán, đề thi, cách giải…" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendAi(); } }} /><button className="primary" onClick={() => void sendAi()} disabled={aiBusy}>Gửi</button></div>
         </section>
