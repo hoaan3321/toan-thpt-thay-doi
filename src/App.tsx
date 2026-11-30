@@ -57,6 +57,8 @@ interface Profile {
   full_access: boolean;
   english_access: boolean;
   english_requested: boolean;
+  muse_ai_access?: boolean;
+  muse_daily_limit?: number;
   trial_ends_at: string;
   created_at: string;
   referral_code?: string | null;
@@ -737,7 +739,7 @@ export default function App() {
   const [recoveryToken, setRecoveryToken] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [userSearch, setUserSearch] = useState(''); const [grantDays, setGrantDays] = useState<Record<string, string>>({}); const [adminUserMsg, setAdminUserMsg] = useState('');
+  const [userSearch, setUserSearch] = useState(''); const [grantDays, setGrantDays] = useState<Record<string, string>>({}); const [museLimits, setMuseLimits] = useState<Record<string, string>>({}); const [adminUserMsg, setAdminUserMsg] = useState('');
   const [paymentRequests, setPaymentRequests] = useState<PaymentRequest[]>([]);
   const [paymentPackage, setPaymentPackage] = useState(30);
   const [paymentMsg, setPaymentMsg] = useState('');
@@ -788,7 +790,7 @@ export default function App() {
   const [gameBest, setGameBest] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('game-best') || '{}'); } catch { return {}; } });
   const [practiceAnswers, setPracticeAnswers] = useState<Record<number, number>>({});
   const [practiceChecked, setPracticeChecked] = useState(false);
-  const [userFilter, setUserFilter] = useState<'all' | 'student' | 'teacher' | 'trial' | 'full' | 'english' | 'requested' | 'limited'>('all');
+  const [userFilter, setUserFilter] = useState<'all' | 'student' | 'teacher' | 'trial' | 'full' | 'english' | 'requested' | 'limited' | 'muse'>('all');
   const [examTitle, setExamTitle] = useState('Đề Toán');
   const [duration, setDuration] = useState(45);
   const [classes, setClasses] = useState<ClassRecord[]>([]);
@@ -820,6 +822,7 @@ export default function App() {
   const [aiBusy, setAiBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState('Đang kiểm tra AI…');
   const [aiModels, setAiModels] = useState<{ id: string; label: string; provider: string }[]>([]);
+  const [aiMuseUsage, setAiMuseUsage] = useState<{ allowed?: boolean; admin?: boolean; used?: number; limit?: number | null; remaining?: number | null } | null>(null);
   const [aiModel, setAiModel] = useState(() => { try { return localStorage.getItem('toan-thpt-ai-model') || 'auto'; } catch { return 'auto'; } });
   const [aiMessages, setAiMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([{ role: 'assistant', content: 'Thầy hỏi em về bài toán, cách tạo đề hoặc gửi ảnh bài tập để em giải nhé.' }]);
   const [aiImage, setAiImage] = useState<{ mimeType: string; data: string; preview: string } | null>(null);
@@ -870,6 +873,8 @@ export default function App() {
   const hasTimedFull = inTrial;
   const hasFull = Boolean(isAdmin || profile?.full_access || hasTimedFull);
   const hasEnglish = Boolean(profile?.english_access || hasFull);
+  const canUseMuseAi = Boolean(isAdmin || profile?.muse_ai_access);
+  const museDailyLimit = profile?.muse_daily_limit ?? 20;
   const canTeach = Boolean(isTeacher && hasFull);
   const isFreeLimited = Boolean(session && profile && !hasFull);
   const isPermanentFull = Boolean(isAdmin || profile?.full_access);
@@ -2392,8 +2397,9 @@ function baseChapter(chapter: string): string {
   useEffect(() => { if (tab === 'results' && session && hasFull) void loadSubmissions(); }, [tab, session, hasFull]);
   useEffect(() => { if (tab === 'matrix' && hasFull) void loadScopes(); }, [tab, mGrade, hasFull]);
   useEffect(() => {
-    fetch('/api/ai-chat').then((r) => r.json()).then((d) => { setAiModels(Array.isArray(d.models) ? d.models : []); setAiStatus(d.enabled ? `AI đã bật · ${(d.models || []).length} mô hình` : 'AI chưa bật: đặt META_MODEL_API_KEY, GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel'); }).catch(() => setAiStatus('AI chưa bật'));
-  }, []);
+    const headers = session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : undefined;
+    fetch('/api/ai-chat', { headers }).then((r) => r.json()).then((d) => { setAiModels(Array.isArray(d.models) ? d.models : []); setAiMuseUsage(d.museAccess || null); setAiStatus(d.enabled ? `AI đã bật · ${(d.models || []).length} mô hình` : 'AI chưa bật: đặt META_MODEL_API_KEY, GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel'); }).catch(() => setAiStatus('AI chưa bật'));
+  }, [session?.access_token, profile?.muse_ai_access, isAdmin]);
   useEffect(() => {
     const handler = (e: Event) => { e.preventDefault(); setInstallPrompt(e); };
     window.addEventListener('beforeinstallprompt', handler);
@@ -2456,17 +2462,24 @@ function baseChapter(chapter: string): string {
       setAiStatus('AI: Muse.ai');
       return;
     }
+    if (aiModel.startsWith('meta:') && !canUseMuseAi) {
+      setAiMessages([...next, { role: 'assistant', content: 'Muse AI chỉ dành cho tài khoản được quản trị cho phép. Bạn vẫn dùng được Gemini trong ô chọn mô hình nhé.' }]);
+      setAiInput('');
+      setAiImage(null);
+      return;
+    }
     const image = aiImage ? { mimeType: aiImage.mimeType, data: aiImage.data } : undefined;
     setAiMessages(next);
     setAiInput('');
     setAiImage(null);
     setAiBusy(true);
     try {
-      const res = await fetch('/api/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: next, context: aiContext(), image, model: aiModel }) });
+      const res = await fetch('/api/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }, body: JSON.stringify({ messages: next, context: aiContext(), image, model: aiModel }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `AI HTTP ${res.status}`);
       setAiMessages([...next, { role: 'assistant', content: data.text || 'AI chưa trả lời được.' }]);
       if (data.modelLabel) setAiStatus(`AI: ${data.modelLabel}`);
+      if (data.museUsage) setAiMuseUsage(data.museUsage);
     } catch (e) {
       setAiMessages([...next, { role: 'assistant', content: e instanceof Error ? e.message : String(e) }]);
     } finally { setAiBusy(false); }
@@ -3411,12 +3424,13 @@ function baseChapter(chapter: string): string {
         <main>
           {!isAdmin ? <section className="card"><h2>Quản lý người dùng</h2><p>Chỉ quản trị mới vào được mục này.</p></section> : (<>
           <section className="card"><h2>Quản lý người dùng</h2>
-            <p>Tổng {profiles.length} tài khoản · Full có hạn {profiles.filter((pr) => new Date(pr.trial_ends_at).getTime() > Date.now() && !pr.full_access).length} · Full vĩnh viễn {profiles.filter((pr) => pr.full_access || pr.role === 'admin').length} · Yêu cầu tiếng Anh {profiles.filter((pr) => pr.english_requested).length}</p>
+            <p>Tổng {profiles.length} tài khoản · Full có hạn {profiles.filter((pr) => new Date(pr.trial_ends_at).getTime() > Date.now() && !pr.full_access).length} · Full vĩnh viễn {profiles.filter((pr) => pr.full_access || pr.role === 'admin').length} · Yêu cầu tiếng Anh {profiles.filter((pr) => pr.english_requested).length} · Được dùng Muse AI {profiles.filter((pr) => pr.muse_ai_access || pr.role === 'admin').length}</p>
+            <section className="card"><h3>Giới hạn Muse AI</h3><p className="muted">Muse AI chỉ mở cho tài khoản được quản trị cấp quyền ở từng thẻ tài khoản bên dưới. Mỗi tài khoản được cấp có giới hạn lượt Muse AI mỗi ngày; quản trị không bị giới hạn. Tài khoản chưa được cấp vẫn dùng được Gemini.</p></section>
             <p className="muted">Cấp full theo ngày sẽ cộng vào hạn còn lại nếu tài khoản vẫn đang dùng thử; nếu đã hết hạn thì tính từ hôm nay.</p>
             {adminUserMsg && <p className="notice">{adminUserMsg}</p>}
             <div className="filters">
               <label>Tìm email<input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Nhập email…" /></label>
-              <label>Lọc<select value={userFilter} onChange={(e) => setUserFilter(e.target.value as typeof userFilter)}><option value="all">Tất cả</option><option value="student">Học sinh</option><option value="teacher">Giáo viên</option><option value="trial">Full có hạn</option><option value="full">Full</option><option value="english">Có tiếng Anh</option><option value="requested">Đang yêu cầu tiếng Anh</option><option value="limited">Giới hạn</option></select></label>
+              <label>Lọc<select value={userFilter} onChange={(e) => setUserFilter(e.target.value as typeof userFilter)}><option value="all">Tất cả</option><option value="student">Học sinh</option><option value="teacher">Giáo viên</option><option value="trial">Full có hạn</option><option value="full">Full</option><option value="english">Có tiếng Anh</option><option value="requested">Đang yêu cầu tiếng Anh</option><option value="limited">Giới hạn</option><option value="muse">Có Muse AI</option></select></label>
               <button onClick={() => void loadProfiles()}>Tải lại</button>
             </div>
           </section>
@@ -3468,6 +3482,7 @@ function baseChapter(chapter: string): string {
             if (userFilter === 'english') return eng;
             if (userFilter === 'requested') return pr.english_requested;
             if (userFilter === 'limited') return !full && !trial;
+            if (userFilter === 'muse') return Boolean(pr.muse_ai_access || pr.role === 'admin');
             return true;
           }).map((pr) => {
             const trial = new Date(pr.trial_ends_at).getTime() > Date.now();
@@ -3475,17 +3490,20 @@ function baseChapter(chapter: string): string {
             return (
             <section className="card" key={pr.user_id}>
               <p><strong>{pr.email}</strong> · {pr.role === 'admin' ? 'Quản trị' : pr.role === 'teacher' ? 'Giáo viên' : 'Học sinh'}</p>
-              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'} · Mã giới thiệu: {pr.referral_code ?? '—'} · Đã giới thiệu {pr.referral_count ?? 0} người · IP gần nhất: {pr.last_ip ?? '—'}</p>
+              <p className="muted">Đăng ký {new Date(pr.created_at).toLocaleDateString('vi-VN')} · {pr.full_access || pr.role === 'admin' ? 'Full tính năng vĩnh viễn' : trial ? `Full tính năng còn ${daysLeft} ngày (đến ${new Date(pr.trial_ends_at).toLocaleString('vi-VN')})` : 'Giới hạn'} · Tiếng Anh: {pr.english_access || pr.full_access || pr.role === 'admin' ? 'Có' : pr.english_requested ? 'Đang yêu cầu' : 'Chưa'} · Muse AI: {pr.role === 'admin' ? 'Quản trị (không giới hạn)' : pr.muse_ai_access ? `Có · giới hạn ${pr.muse_daily_limit ?? 20} lượt/ngày` : 'Chưa được phép'} · Mã giới thiệu: {pr.referral_code ?? '—'} · Đã giới thiệu {pr.referral_count ?? 0} người · IP gần nhất: {pr.last_ip ?? '—'}</p>
               {pr.role !== 'admin' && <div className="filters">
                 <button onClick={() => void updateProfile(pr.user_id, { full_access: !pr.full_access })}>{pr.full_access ? 'Thu hồi full vĩnh viễn' : 'Cấp full vĩnh viễn'}</button>
                 <button onClick={() => void updateProfile(pr.user_id, { english_access: !pr.english_access, english_requested: false })}>{pr.english_access ? 'Thu hồi tiếng Anh' : 'Cấp tiếng Anh'}</button>
+                <button onClick={() => void updateProfile(pr.user_id, { muse_ai_access: !pr.muse_ai_access })}>{pr.muse_ai_access ? 'Thu hồi Muse AI' : 'Cấp Muse AI'}</button>
+                <label>Giới hạn Muse/ngày<input type="number" min={0} max={500} value={museLimits[pr.user_id] ?? String(pr.muse_daily_limit ?? 20)} onChange={(e) => setMuseLimits({ ...museLimits, [pr.user_id]: e.target.value })} /></label>
+                <button onClick={() => void updateProfile(pr.user_id, { muse_daily_limit: Math.max(0, Math.min(500, Number(museLimits[pr.user_id] ?? pr.muse_daily_limit ?? 20) || 0)) })}>Lưu giới hạn Muse</button>
                 <button onClick={() => void updateProfile(pr.user_id, { role: pr.role === 'teacher' ? 'student' : 'teacher' })}>Đổi vai trò</button>
                 <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, 3)}>Cấp full 3 ngày</button>
                 <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, 7)}>Gia hạn +7 ngày</button>
                 <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, 30)}>Gia hạn +30 ngày</button>
                 <label>Số ngày<input type="number" min={1} max={365} value={grantDays[pr.user_id] ?? '3'} disabled={pr.full_access} onChange={(e) => setGrantDays({ ...grantDays, [pr.user_id]: e.target.value })} /></label>
                 <button disabled={pr.full_access} onClick={() => void extendFullDays(pr, Number(grantDays[pr.user_id] ?? 3))}>Cấp theo số ngày</button>
-                <button onClick={() => void updateProfile(pr.user_id, { full_access: false, english_access: false, trial_ends_at: new Date(Date.now() - 1000).toISOString() })}>Khóa tài khoản</button>
+                <button onClick={() => void updateProfile(pr.user_id, { full_access: false, english_access: false, muse_ai_access: false, trial_ends_at: new Date(Date.now() - 1000).toISOString() })}>Khóa tài khoản</button>
               </div>}
             </section>);
           })}
@@ -3542,12 +3560,13 @@ function baseChapter(chapter: string): string {
           <div className="ai-head"><strong>Chat AI Toán</strong><span>{aiStatus}</span><button onClick={() => setAiOpen(false)}>×</button></div>
           <label className="ai-model-picker">Mô hình AI
             <select value={aiModel} onChange={(e) => { setAiModel(e.target.value); if (e.target.value === 'muse-ai') setAiStatus('AI: Muse.ai — bấm Gửi để mở trang Muse'); try { localStorage.setItem('toan-thpt-ai-model', e.target.value); } catch { /* ignore */ } }}>
-              <option value="auto">Tự động (miễn phí tốt nhất)</option>
+              <option value="auto">Tự động (Muse nếu được phép, không thì Gemini)</option>
               <option value="muse-ai">Muse.ai (mở trang Muse để hỏi sâu hơn)</option>
               {aiModels.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           </label>
           <div className="filters"><button onClick={() => openMuseAi(aiInput.trim())}>Mở Muse.ai</button></div>
+          {!canUseMuseAi ? <p className="muted">Muse AI chỉ dành cho tài khoản được quản trị cho phép. Bạn vẫn dùng được Gemini.</p> : !isAdmin ? <p className="muted">Muse AI: giới hạn {museDailyLimit} lượt/ngày{aiMuseUsage?.remaining != null ? ` · còn ${aiMuseUsage.remaining} lượt hôm nay` : ''}.</p> : <p className="muted">Muse AI: quản trị không bị giới hạn lượt.</p>}
           <div className="ai-messages">{aiMessages.map((m, i) => <div key={i} className={`ai-msg ${m.role}`}><MathText text={m.content} /></div>)}{aiBusy && <div className="ai-msg assistant">AI đang trả lời…</div>}</div>
           {aiImage && <div className="ai-preview"><img src={aiImage.preview} alt="Ảnh bài tập" style={{ maxWidth: 120, borderRadius: 8 }} /><button onClick={() => setAiImage(null)}>Bỏ ảnh</button></div>}<div className="ai-input"><label className="ai-attach">📷 Ảnh<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pickAiImage(f); e.target.value = ''; }} /></label><textarea rows={2} value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder="Hỏi AI về bài toán, đề thi, cách giải…" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendAi(); } }} /><button className="primary" onClick={() => void sendAi()} disabled={aiBusy}>Gửi</button></div>
         </section>

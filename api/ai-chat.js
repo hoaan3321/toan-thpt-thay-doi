@@ -142,11 +142,65 @@ async function callCatalogModel(entry, messages, context, image) {
   return callOpenAICompatible({ url: route.url, key: route.key, model, messages, context, image: entry.vision ? image : null, ...metaOpts });
 }
 
+function supabaseConfig() {
+  return {
+    url: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '',
+    anon: process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '',
+  };
+}
+
+async function getMuseAccess(req) {
+  const denied = { allowed: false, admin: false, usage: null, token: '' };
+  const auth = String(req.headers.authorization || req.headers.Authorization || '');
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const cfg = supabaseConfig();
+  if (!token || !cfg.url || !cfg.anon) return denied;
+  const headers = { apikey: cfg.anon, Authorization: `Bearer ${token}` };
+  try {
+    const userRes = await fetch(`${cfg.url}/auth/v1/user`, { headers, signal: AbortSignal.timeout(8000) });
+    if (!userRes.ok) return denied;
+    const user = await userRes.json().catch(() => null);
+    if (!user?.id) return denied;
+    const profileRes = await fetch(`${cfg.url}/rest/v1/profiles?select=role,muse_ai_access,muse_daily_limit&user_id=eq.${encodeURIComponent(user.id)}`, { headers, signal: AbortSignal.timeout(8000) });
+    if (!profileRes.ok) return denied;
+    const rows = await profileRes.json().catch(() => []);
+    const profile = Array.isArray(rows) ? rows[0] : null;
+    if (!profile) return denied;
+    const admin = profile.role === 'admin';
+    let usage = null;
+    const usageRes = await fetch(`${cfg.url}/rest/v1/rpc/my_muse_usage`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(8000) });
+    if (usageRes.ok) usage = await usageRes.json().catch(() => null);
+    return { allowed: Boolean(admin || profile.muse_ai_access), admin, usage, token };
+  } catch {
+    return denied;
+  }
+}
+
+async function consumeMuseQuota(access) {
+  if (access.admin) return { allowed: true, admin: true };
+  const cfg = supabaseConfig();
+  if (!access.token || !cfg.url || !cfg.anon) return { allowed: false, reason: 'permission' };
+  try {
+    const res = await fetch(`${cfg.url}/rest/v1/rpc/consume_muse_quota`, {
+      method: 'POST',
+      headers: { apikey: cfg.anon, Authorization: `Bearer ${access.token}`, 'Content-Type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return { allowed: false, reason: 'quota_error' };
+    return await res.json().catch(() => ({ allowed: false, reason: 'quota_error' }));
+  } catch {
+    return { allowed: false, reason: 'quota_error' };
+  }
+}
+
 export default async function handler(req, res) {
   const catalog = modelCatalog();
-  const list = providers();
+  const access = await getMuseAccess(req);
+  const visibleCatalog = access.allowed ? catalog : catalog.filter((m) => m.provider !== 'meta');
+  const list = [...new Set(visibleCatalog.map((m) => m.provider))];
   if (req.method === 'GET') {
-    res.status(200).json({ enabled: catalog.length > 0, providers: list, models: catalog.map(({ id, label, provider }) => ({ id, label, provider })) });
+    res.status(200).json({ enabled: visibleCatalog.length > 0, providers: list, models: visibleCatalog.map(({ id, label, provider }) => ({ id, label, provider })), museAccess: access.usage || { allowed: access.allowed, admin: access.admin } });
     return;
   }
   if (req.method !== 'POST') {
@@ -180,7 +234,30 @@ export default async function handler(req, res) {
   }
   const errors = [];
   const wanted = typeof body.model === 'string' ? body.model : '';
+  const wantedMeta = wanted.startsWith('meta:');
+  const autoMode = !wanted || wanted === 'auto';
+  let quota = null;
   let ordered = [...catalog];
+  if (!access.allowed) {
+    if (wantedMeta) {
+      res.status(403).json({ error: 'Muse AI chỉ dành cho tài khoản được quản trị cho phép.' });
+      return;
+    }
+    ordered = ordered.filter((m) => m.provider !== 'meta');
+  } else if (autoMode || wantedMeta) {
+    quota = await consumeMuseQuota(access);
+    if (!quota.allowed) {
+      if (wantedMeta) {
+        res.status(403).json({ error: quota.reason === 'limit' ? 'Bạn đã dùng hết giới hạn Muse AI hôm nay.' : 'Muse AI chỉ dành cho tài khoản được quản trị cho phép.' });
+        return;
+      }
+      ordered = ordered.filter((m) => m.provider !== 'meta');
+    }
+  }
+  if (!ordered.length) {
+    res.status(503).json({ error: 'AI chưa bật. Thầy đặt META_MODEL_API_KEY, GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel rồi redeploy nhé.' });
+    return;
+  }
   if (image) ordered.sort((a, b) => Number(b.vision) - Number(a.vision));
   if (wanted && wanted !== 'auto') {
     const idx = ordered.findIndex((m) => m.id === wanted);
@@ -190,7 +267,7 @@ export default async function handler(req, res) {
     try {
       const text = await callCatalogModel(entry, messages, context, image);
       if (text.trim()) {
-        res.status(200).json({ text: text.trim(), provider: entry.provider, model: entry.id, modelLabel: entry.label });
+        res.status(200).json({ text: text.trim(), provider: entry.provider, model: entry.id, modelLabel: entry.label, museUsage: quota || access.usage || null });
         return;
       }
       errors.push(`${entry.label}: empty`);
