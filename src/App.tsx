@@ -2386,7 +2386,7 @@ function baseChapter(chapter: string): string {
   useEffect(() => { if (tab === 'referral' && session) void loadReferralStats(); }, [tab, session]);
   useEffect(() => { if (session && canTeach) void loadTeacherData(); }, [session, canTeach]);
   useEffect(() => { if ((tab === 'admin' || tab === 'users' || tab === 'payment') && isAdmin) void loadProfiles(); }, [tab, isAdmin]);
-  useEffect(() => { if (tab === 'payment') { void loadPaymentRequests(); void loadPaymentSettings(); } }, [tab, session, isAdmin]);
+  useEffect(() => { if (tab === 'payment' || (tab === 'users' && isAdmin)) { void loadPaymentRequests(); void loadPaymentSettings(); } }, [tab, session, isAdmin]);
   useEffect(() => { if (tab !== 'payment' || !session) return; const t = window.setInterval(() => { void loadPaymentRequests(); }, 10000); return () => window.clearInterval(t); }, [tab, session, isAdmin]);
   useEffect(() => { if (tab === 'results' && session && hasFull) void loadSubmissions(); }, [tab, session, hasFull]);
   useEffect(() => { if (tab === 'matrix' && hasFull) void loadScopes(); }, [tab, mGrade, hasFull]);
@@ -3403,6 +3403,42 @@ function baseChapter(chapter: string): string {
               <button onClick={() => void loadProfiles()}>Tải lại</button>
             </div>
           </section>
+          {(() => {
+            const now = Date.now();
+            const dayMs = 86400000;
+            const within = (iso: string, days: number) => now - new Date(iso).getTime() <= days * dayMs;
+            const paidReqs = paymentRequests.filter((r) => r.status === 'paid' || r.status === 'approved');
+            const paidUsers = new Set(paidReqs.map((r) => r.user_id));
+            const revenue = paidReqs.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+            const revenue30 = paidReqs.filter((r) => within(r.paid_at || r.created_at, 30)).reduce((sum, r) => sum + Number(r.amount || 0), 0);
+            const expiringSoon = profiles.filter((pr) => !pr.full_access && pr.role !== 'admin' && new Date(pr.trial_ends_at).getTime() > now && new Date(pr.trial_ends_at).getTime() - now <= 3 * dayMs);
+            const recentUsers = [...profiles].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5);
+            const topReferrers = [...profiles].filter((pr) => (pr.referral_count ?? 0) > 0).sort((a, b) => (b.referral_count ?? 0) - (a.referral_count ?? 0)).slice(0, 5);
+            return (<>
+              <section className="card"><h3>Thống kê đăng ký & gia hạn</h3>
+                <div className="grid">
+                  <section className="card"><h3>Đăng ký 7 ngày</h3><p className="big">{profiles.filter((pr) => within(pr.created_at, 7)).length}</p></section>
+                  <section className="card"><h3>Đăng ký 30 ngày</h3><p className="big">{profiles.filter((pr) => within(pr.created_at, 30)).length}</p></section>
+                  <section className="card"><h3>Tài khoản đã thanh toán</h3><p className="big">{paidUsers.size}</p></section>
+                  <section className="card"><h3>Doanh thu 30 ngày</h3><p className="big">{revenue30.toLocaleString('vi-VN')}đ</p></section>
+                  <section className="card"><h3>Doanh thu tổng</h3><p className="big">{revenue.toLocaleString('vi-VN')}đ</p></section>
+                  <section className="card"><h3>Giao dịch đang chờ</h3><p className="big">{paymentRequests.filter((r) => r.status === 'pending').length}</p></section>
+                  <section className="card"><h3>Gói 7 ngày đã bán</h3><p className="big">{paidReqs.filter((r) => r.package_days === 7).length}</p></section>
+                  <section className="card"><h3>Gói 30 ngày đã bán</h3><p className="big">{paidReqs.filter((r) => r.package_days === 30).length}</p></section>
+                  <section className="card"><h3>Sắp hết hạn (≤3 ngày)</h3><p className="big">{expiringSoon.length}</p></section>
+                  <section className="card"><h3>Đăng ký qua giới thiệu</h3><p className="big">{profiles.filter((pr) => pr.referred_by).length}</p></section>
+                </div>
+                <p className="muted">Tỉ lệ chuyển đổi thanh toán: {profiles.length ? Math.round((paidUsers.size / profiles.length) * 100) : 0}% tài khoản đã thanh toán ít nhất một lần.</p>
+              </section>
+              <section className="card"><h3>Đăng ký gần nhất</h3>
+                {recentUsers.length === 0 ? <p className="muted">Chưa có tài khoản nào.</p> : recentUsers.map((pr) => <p key={pr.user_id}>{pr.email} · {new Date(pr.created_at).toLocaleString('vi-VN')}{pr.referred_by ? ' · qua giới thiệu' : ''}</p>)}
+              </section>
+              <section className="card"><h3>Giới thiệu nhiều nhất</h3>
+                {topReferrers.length === 0 ? <p className="muted">Chưa có lượt giới thiệu được ghi nhận.</p> : topReferrers.map((pr) => <p key={pr.user_id}>{pr.email} · {pr.referral_count ?? 0} người · mã {pr.referral_code ?? '—'}</p>)}
+              </section>
+              {expiringSoon.length > 0 && <section className="card"><h3>Tài khoản sắp hết hạn</h3>{expiringSoon.map((pr) => <p key={pr.user_id}>{pr.email} · hết hạn {new Date(pr.trial_ends_at).toLocaleString('vi-VN')}</p>)}</section>}
+            </>);
+          })()}
           {profiles.filter((pr) => {
             const trial = new Date(pr.trial_ends_at).getTime() > Date.now();
             const full = pr.full_access || pr.role === 'admin';
