@@ -871,6 +871,10 @@ export default function App() {
   const hasEnglish = Boolean(profile?.english_access || hasFull);
   const canTeach = Boolean(isTeacher && hasFull);
   const isFreeLimited = Boolean(session && profile && !hasFull);
+  const isPermanentFull = Boolean(isAdmin || profile?.full_access);
+  const fullDaysLeft = profile ? Math.max(0, Math.ceil((new Date(profile.trial_ends_at).getTime() - Date.now()) / 86400000)) : 0;
+  const promoDaysLeft = Math.max(0, Math.ceil((OFFICIAL_PRICE_START - Date.now()) / 86400000));
+  const showRenewalBanner = Boolean(session && profile && !isPermanentFull && (isFreeLimited || fullDaysLeft <= 3));
   const FREE_LOCKED_TABS: Tab[] = ['bank', 'matrix', 'created', 'print', 'admin', 'assign', 'results', 'games'];
   const isTabLockedForFree = (next: Tab) => isFreeLimited && (FREE_LOCKED_TABS.includes(next) || (next === 'practice' && !hasEnglish));
   const currentTabLockedForFree = isTabLockedForFree(tab);
@@ -2457,6 +2461,15 @@ function baseChapter(chapter: string): string {
       <div className="app auth-page">
         <section className="card auth-card">
           <div className="auth-brand"><span className="brand-mark">∑</span><div><strong>Toán Thầy Đôi - Love Math</strong><small>Nền tảng dạy & học Toán từ lớp 1 đến Ôn thi đại học</small></div></div>
+          <section className="auth-benefits">
+            <h2>Đăng ký để dùng thử 3 ngày full tính năng</h2>
+            <p>Có mã mời được thêm 3 ngày. Giá đang giảm đến 24/12: 7 ngày 49.000đ · 30 ngày 99.000đ.</p>
+            <ul>
+              <li>Ngân hàng câu hỏi lớp 1–12 và Ôn thi đại học</li>
+              <li>Tạo đề theo ma trận, in đề/đáp án chuẩn Word</li>
+              <li>Giao bài, chấm tự động, xem kết quả và trò chơi ôn tập</li>
+            </ul>
+          </section>
           {error && <section className="notice danger">{error} <button onClick={() => setError('')}>Đóng</button></section>}
           {matrixMsg && <p className="notice">{matrixMsg}</p>}
           {recoveryToken ? (
@@ -2480,7 +2493,7 @@ function baseChapter(chapter: string): string {
                 {authMode === 'register' && <label>Vai trò đăng ký<select value={authRole} onChange={(e) => setAuthRole(e.target.value as 'student' | 'teacher')}><option value="student">Học sinh</option><option value="teacher">Giáo viên</option></select></label>}
                 {authMode === 'register' && <label>Mã mời (nếu có)<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã mời để được thêm 3 ngày full" /></label>}
                 {authMode === 'register' && referralFromLink && <span className="notice">Bạn đang đăng ký qua link mời — mã mời đã được điền sẵn, cứ điền email và mật khẩu rồi đăng ký nhé.</span>}
-                {authMode === 'login' ? <button className="primary" onClick={() => void handleSignIn()}>Đăng nhập</button> : <button className="primary" onClick={() => void handleSignUp()}>Đăng ký tài khoản</button>}
+                {authMode === 'login' ? <button className="primary" onClick={() => void handleSignIn()}>Đăng nhập</button> : <button className="primary" onClick={() => void handleSignUp()}>Đăng ký nhận 3 ngày full</button>}
                 <button onClick={() => void handleRecover()}>Quên mật khẩu</button>
                 <button onClick={() => void handleResend()}>Gửi lại email xác nhận</button>
                 <span>Tài khoản mới được dùng thử full tính năng 3 ngày; nhập đúng mã mời được thêm 3 ngày nữa. Nếu 3 ngày không quay lại, hệ thống sẽ yêu cầu đăng nhập lại.</span>
@@ -2560,6 +2573,13 @@ function baseChapter(chapter: string): string {
         </section>
       )}
       {error && <section className="notice danger no-print">{error} <button onClick={() => setError('')}>Đóng</button></section>}
+      {showRenewalBanner && (
+        <section className="notice renewal-banner no-print">
+          <strong>{isFreeLimited ? 'Bản miễn phí đang khóa các mục full.' : `Full tính năng còn ${fullDaysLeft} ngày.`}</strong>{' '}
+          {promoDaysLeft > 0 ? <>Gia hạn trước 25/12 để giữ giá giảm 49.000đ/99.000đ — còn {promoDaysLeft} ngày.</> : <>Gia hạn để tiếp tục dùng ngân hàng câu hỏi, tạo đề, in đề và trò chơi.</>}
+          <div className="filters"><button className="primary" onClick={() => goTab('payment')}>Gia hạn ngay</button><button onClick={() => goTab('referral')}>Mời bạn bè nhận thêm 3 ngày</button></div>
+        </section>
+      )}
       {loading && <p className="muted no-print">Đang tải…</p>}
       {tab !== 'overview' && (
         <>
@@ -2592,7 +2612,7 @@ function baseChapter(chapter: string): string {
             <div className="hero-copy">
               <p className="hero-eyebrow">Bản miễn phí</p>
               <h2>Hôm nay bạn muốn làm gì?</h2>
-              <p className="hero-desc">Tài khoản của bạn đã hết thời gian dùng thử full tính năng. Một số mục như ngân hàng câu hỏi, tạo đề, in đề, tự luyện và trò chơi đã được khóa; bạn vẫn làm bài theo mã, xem lý thuyết và tin giáo dục.</p>
+              <p className="hero-desc">Tài khoản của bạn đã hết thời gian dùng thử full tính năng. Một số mục như ngân hàng câu hỏi, tạo đề, in đề, tự luyện và trò chơi đã được khóa; bạn vẫn làm bài theo mã, xem lý thuyết và tin giáo dục.{promoDaysLeft > 0 ? ` Gia hạn trước 25/12 để giữ giá giảm — còn ${promoDaysLeft} ngày.` : ''}</p>
               <div className="hero-actions">
                 <button className="primary dash-cta" onClick={() => goTab('payment')}>Gia hạn full tính năng</button>
                 <button className="hero-ghost" onClick={() => goTab('take')}>Làm bài theo mã</button>
@@ -2623,7 +2643,7 @@ function baseChapter(chapter: string): string {
             <div className="hero-copy">
               <p className="hero-eyebrow">Toán 10 · 11 · 12 — Kết nối tri thức</p>
               <h2>Hôm nay bạn muốn làm gì?</h2>
-              <p className="hero-desc">Tạo đề theo ma trận chuẩn Bộ, giao bài cho lớp, chấm tự động và xem kết quả — tất cả trong một nền tảng duy nhất.</p>
+              <p className="hero-desc">Tạo đề theo ma trận chuẩn Bộ, giao bài cho lớp, chấm tự động và xem kết quả — tất cả trong một nền tảng duy nhất.{!isPermanentFull && promoDaysLeft > 0 ? ` Giá giảm còn ${promoDaysLeft} ngày đến 24/12.` : ''}</p>
               <div className="hero-actions">
                 <button className="primary dash-cta" onClick={() => setTab('matrix')}>+ Tạo đề mới</button>
                 <button className="hero-ghost" onClick={() => setTab('bank')}>Mở ngân hàng câu hỏi</button>
@@ -3327,7 +3347,7 @@ function baseChapter(chapter: string): string {
             <p className="muted">Tài khoản mới được dùng thử 3 ngày full tính năng. Hết hạn, bạn chọn gói gia hạn để tiếp tục dùng full tính năng. Sau khi đăng nhập và tạo giao dịch, app tự kiểm tra thanh toán mỗi 10 giây; khi thanh toán hoàn thành, full tính năng tự động mở ngay và hệ thống ghi sổ giao dịch.</p>
             {session ? <p><strong>{session.user?.email}</strong> · {isAdmin ? 'Quản trị toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Đang dùng full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản đang giới hạn'}</p> : <p className="notice">Bạn đăng nhập hoặc tạo tài khoản trước, sau đó chọn gói gia hạn tại đây.</p>}
             <section className="notice">
-              <strong>Hiện đang giảm giá:</strong> Gói 7 ngày <strong>49.000đ</strong> và Gói 30 ngày <strong>99.000đ</strong>, cùng giảm khoảng <strong>38%</strong> so với giá chính thức. Từ 25/12, giá chính thức là Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>160.000đ</strong>; app tự áp giá chính thức khi tạo giao dịch.
+              <strong>Hiện đang giảm giá{promoDaysLeft > 0 ? ` — còn ${promoDaysLeft} ngày` : ''}:</strong> Gói 7 ngày <strong>49.000đ</strong> và Gói 30 ngày <strong>99.000đ</strong>, cùng giảm khoảng <strong>38%</strong> so với giá chính thức. Từ 25/12, giá chính thức là Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>160.000đ</strong>; app tự áp giá chính thức khi tạo giao dịch.
             </section>
             <div className="grid">
               {PAYMENT_PACKAGES.map((pack) => {
