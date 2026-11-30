@@ -2392,7 +2392,7 @@ function baseChapter(chapter: string): string {
   useEffect(() => { if (tab === 'results' && session && hasFull) void loadSubmissions(); }, [tab, session, hasFull]);
   useEffect(() => { if (tab === 'matrix' && hasFull) void loadScopes(); }, [tab, mGrade, hasFull]);
   useEffect(() => {
-    fetch('/api/ai-chat').then((r) => r.json()).then((d) => { setAiModels(Array.isArray(d.models) ? d.models : []); setAiStatus(d.enabled ? `AI đã bật · ${(d.models || []).length} mô hình miễn phí` : 'AI chưa bật: đặt GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel'); }).catch(() => setAiStatus('AI chưa bật'));
+    fetch('/api/ai-chat').then((r) => r.json()).then((d) => { setAiModels(Array.isArray(d.models) ? d.models : []); setAiStatus(d.enabled ? `AI đã bật · ${(d.models || []).length} mô hình` : 'AI chưa bật: đặt META_MODEL_API_KEY, GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel'); }).catch(() => setAiStatus('AI chưa bật'));
   }, []);
   useEffect(() => {
     const handler = (e: Event) => { e.preventDefault(); setInstallPrompt(e); };

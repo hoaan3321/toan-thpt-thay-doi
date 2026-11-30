@@ -3,6 +3,10 @@ const rate = new Map();
 function modelCatalog() {
   const cat = [];
   const add = (provider, model, label, vision = false) => cat.push({ id: `${provider}:${model}`, provider, model, label, vision });
+  if (process.env.META_MODEL_API_KEY || process.env.META_API_KEY) {
+    add('meta', 'muse-spark-1.3', 'Muse Spark 1.3 (Meta)', true);
+    add('meta', 'muse-wonder-1.0', 'Muse Wonder (Meta)', true);
+  }
   if (process.env.GROQ_API_KEY) {
     add('groq', 'llama-3.3-70b-versatile', 'Llama 3.3 70B (Groq)');
     add('groq', 'openai/gpt-oss-120b', 'GPT-OSS 120B (Groq)');
@@ -121,6 +125,7 @@ async function callCatalogModel(entry, messages, context, image) {
   const { provider, model } = entry;
   if (provider === 'gemini') return callGemini({ key: process.env.GEMINI_API_KEY, model, messages, context, image });
   const routes = {
+    meta: { url: 'https://api.meta.ai/v1/chat/completions', key: process.env.META_MODEL_API_KEY || process.env.META_API_KEY },
     groq: { url: 'https://api.groq.com/openai/v1/chat/completions', key: process.env.GROQ_API_KEY },
     cerebras: { url: 'https://api.cerebras.ai/v1/chat/completions', key: process.env.CEREBRAS_API_KEY },
     openrouter: { url: 'https://openrouter.ai/api/v1/chat/completions', key: process.env.OPENROUTER_API_KEY },
@@ -147,7 +152,7 @@ export default async function handler(req, res) {
     return;
   }
   if (!list.length) {
-    res.status(503).json({ error: 'AI chưa bật. Thầy đặt GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel rồi redeploy nhé.' });
+    res.status(503).json({ error: 'AI chưa bật. Thầy đặt META_MODEL_API_KEY, GROQ_API_KEY hoặc GEMINI_API_KEY trong Vercel rồi redeploy nhé.' });
     return;
   }
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
