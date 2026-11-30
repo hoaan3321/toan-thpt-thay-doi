@@ -33,10 +33,6 @@ function modelCatalog() {
   add('kilo', 'nvidia/nemotron-3.5-super-vl:free', 'Nemotron 3.5 Super VL (Kilo miễn phí)', true);
   add('kilo', 'baidu/ernie-5.5-flash-preview:free', 'ERNIE 5.5 Flash (Kilo miễn phí)');
   add('freeai', 'qwen7b', 'Qwen 3.6 35B (Free.ai miễn phí)');
-  add('ovh', 'Qwen3.5-9B', 'Qwen3.5 9B (OVH miễn phí)');
-  add('ovh', 'gpt-oss-120b', 'GPT-OSS 120B (OVH miễn phí)');
-  add('ovh', 'Meta-Llama-3_3-70B-Instruct', 'Llama 3.3 70B (OVH miễn phí)');
-  add('ovh', 'Mistral-Small-3.2-24B-Instruct-2506', 'Mistral Small 3.2 (OVH miễn phí)');
   if (process.env.OPENROUTER_API_KEY) {
     add('openrouter', 'openrouter/free', 'Tự chọn miễn phí (OpenRouter)');
     add('openrouter', 'meta-llama/llama-3.3-70b-instruct:free', 'Llama 3.3 70B (OpenRouter)');
@@ -147,7 +143,6 @@ async function callCatalogModel(entry, messages, context, image) {
     openai: { url: 'https://api.openai.com/v1/chat/completions', key: process.env.OPENAI_API_KEY },
     kilo: { url: 'https://ai-gateway.kilo.ai/api/v1/chat/completions', key: process.env.KILO_API_KEY || '', keyless: true },
     freeai: { url: 'https://api.free.ai/v1/chat/completions', key: process.env.FREEAI_API_KEY || '', keyless: true },
-    ovh: { url: 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions', key: process.env.OVH_API_KEY || '', keyless: true },
   };
   const route = routes[provider];
   if (!route || (!route.key && !route.keyless)) throw new Error('chưa có khóa');
