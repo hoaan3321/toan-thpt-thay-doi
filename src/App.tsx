@@ -842,13 +842,16 @@ export default function App() {
   const [essayScores, setEssayScores] = useState<Record<string, string>>({});
   const [adminForm, setAdminForm] = useState({ id: '', grade: 12, chapter: '', dang: '', level: 'NB', qtype: 'single', content: '', options: '', correct: '', explanation: '', points: 0.25 });
   const [aiOpen, setAiOpen] = useState(false);
+  const [aiExpanded, setAiExpanded] = useState(false);
+  const [aiGeneratePending, setAiGeneratePending] = useState(false);
+  const [aiPendingLessons, setAiPendingLessons] = useState<{ grade: number; titles: string[] } | null>(null);
   const [aiInput, setAiInput] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState('Đang kiểm tra AI…');
   const [aiModels, setAiModels] = useState<{ id: string; label: string; provider: string }[]>([]);
   const [aiMuseUsage, setAiMuseUsage] = useState<{ allowed?: boolean; admin?: boolean; used?: number; limit?: number | null; remaining?: number | null; token_balance?: number | null; tokens_charged?: number } | null>(null);
   const [aiModel, setAiModel] = useState(() => { try { return localStorage.getItem('toan-thpt-ai-model') || 'auto'; } catch { return 'auto'; } });
-  const [aiMessages, setAiMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([{ role: 'assistant', content: 'Thầy hỏi em về bài toán, cách tạo đề hoặc gửi ảnh bài tập để em giải nhé.' }]);
+  const [aiMessages, setAiMessages] = useState<{ role: 'user' | 'assistant'; content: string }[]>([{ role: 'assistant', content: 'Thầy hỏi em về bài toán, gửi ảnh bài tập, hoặc bảo em “xây ma trận Toán 11 Hàm số liên tục” / “tạo đề 4 mã” để em vào mục Tạo đề làm luôn nhé.' }]);
   const [aiImage, setAiImage] = useState<{ mimeType: string; data: string; preview: string } | null>(null);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [showInstallHelp, setShowInstallHelp] = useState(false);
@@ -2500,11 +2503,93 @@ function baseChapter(chapter: string): string {
   }
 
   function aiContext(): string {
-    const parts = [`Mục đang mở: ${tab}`, `Lớp tạo đề: ${mGrade}`, `Phạm vi: ${scopeMode === 'chapter' ? mChapter : scopeMode === 'lesson' ? mLesson : 'Toàn khối'}`];
+    const scopeText = scopeMode === 'lesson' ? `Theo bài: ${selectedLessons.join('; ') || mLesson}` : scopeMode === 'chapter' ? `Theo chương: ${selectedChapters.join('; ') || mChapter}` : 'Toàn khối';
+    const parts = [
+      `Mục đang mở: ${tab}`,
+      `AI có quyền hỗ trợ mục Tạo đề và xây dựng ma trận trong app.`,
+      `Lớp tạo đề: ${mGrade}`,
+      `Phạm vi: ${scopeText}`,
+      `Ma trận hiện tại: Phần I ${partNeed.single} câu/${partPoints.single}đ, Phần II ${partNeed.tf} câu/${partPoints.tf}đ, Phần III ${partNeed.short} câu/${partPoints.short}đ, Phần IV ${partNeed.essay} câu/${partPoints.essay}đ; mức NB ${levelNeed.NB}, TH ${levelNeed.TH}, VD ${levelNeed.VD}, VDC ${levelNeed.VDC}; ${numCodes} mã đề; thời gian ${duration} phút; ngôn ngữ đề ${examLang === 'en' ? 'tiếng Anh' : 'tiếng Việt'}.`,
+    ];
     if (questions[0]) parts.push(`Câu đầu danh sách đang xem #${questions[0].id}: ${questions[0].content}\nĐáp án: ${questions[0].correct}\nLời giải: ${questions[0].explanation}`);
     if (generated[0]) parts.push(`Đề đã sinh: ${generated.length} mã, mã 1 có ${generated[0].questions.length} câu.`);
     return parts.join('\n');
   }
+
+  function normalizeAiText(s: string): string {
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+  }
+
+  function aiBuildMatrixFromText(text: string, generateNow = false): string {
+    const norm = normalizeAiText(text);
+    const gradeMatch = norm.match(/(?:lop|khoi|toan)\s*(1[0-2]|[1-9])\b/);
+    const nextGrade = norm.includes('on thi dai hoc') ? 13 : gradeMatch ? Number(gradeMatch[1]) : mGrade;
+    const lessonTitles = ENGLISH_LESSONS[nextGrade] ?? [];
+    const matchedTitles = lessonTitles.filter((title) => {
+      const nameNorm = normalizeAiText(title);
+      if (norm.includes(nameNorm)) return true;
+      const words = nameNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+      if (!words.length) return false;
+      const hits = words.filter((w) => norm.includes(w)).length;
+      return hits >= 2 && hits / words.length >= 0.5;
+    }).slice(0, 6);
+    const countsMatch = norm.match(/(\d+)\s*[-–]\s*(\d+)\s*[-–]\s*(\d+)\s*[-–]\s*(\d+)/);
+    const keepCurrent = norm.includes('hien tai');
+    const nextPartNeed: Record<QType, number> = countsMatch
+      ? { single: Number(countsMatch[1]), tf: Number(countsMatch[2]), short: Number(countsMatch[3]), essay: Number(countsMatch[4]) }
+      : keepCurrent ? { ...partNeed } : { single: 12, tf: 4, short: 4, essay: 4 };
+    const total = QTYPES.reduce((s, q) => s + nextPartNeed[q], 0);
+    const levelAlloc = total === 24 && nextPartNeed.single === 12 && nextPartNeed.tf === 4 && nextPartNeed.short === 4 && nextPartNeed.essay === 4
+      ? [12, 7, 3, 2]
+      : distributeByWeights(total, [50, 30, 12, 8]);
+    const nextLevelNeed: Record<Level, number> = keepCurrent && !countsMatch ? { ...levelNeed } : { NB: levelAlloc[0], TH: levelAlloc[1], VD: levelAlloc[2], VDC: levelAlloc[3] };
+    const codesMatch = norm.match(/(\d+)\s*ma\b/);
+    const nextCodes = codesMatch ? Math.max(1, Math.min(50, Number(codesMatch[1]))) : numCodes;
+    const durationMatch = norm.match(/(\d+)\s*phut\b/);
+    const nextDuration = durationMatch ? Math.max(5, Math.min(300, Number(durationMatch[1]))) : duration;
+    setMGrade(nextGrade);
+    setPartNeed(nextPartNeed);
+    setPartPoints({ single: 3, tf: 2, short: 2, essay: 3 });
+    setLevelNeed(nextLevelNeed);
+    setNumCodes(nextCodes);
+    setDuration(nextDuration);
+    let scopeSummary = 'toàn khối';
+    if (matchedTitles.length) {
+      scopeSummary = matchedTitles.join('; ');
+      if (nextGrade === mGrade && scopeLessons.length) {
+        const names = scopeLessons.filter((l) => matchedTitles.includes(lessonTitle(l.name))).map((l) => l.name);
+        if (names.length) { setSelectedLessons(names); setScopeMode('lesson'); setMLesson(names[0]); }
+        else setAiPendingLessons({ grade: nextGrade, titles: matchedTitles });
+      } else {
+        setAiPendingLessons({ grade: nextGrade, titles: matchedTitles });
+      }
+    } else if (gradeMatch || norm.includes('toan khoi')) {
+      setScopeMode('all');
+    }
+    setTab('matrix');
+    const summary = `Em đã xây ma trận cho ${gradeLabel(nextGrade)} — phạm vi: ${scopeSummary}. Phần I ${nextPartNeed.single} câu, Phần II ${nextPartNeed.tf} câu, Phần III ${nextPartNeed.short} câu, Phần IV ${nextPartNeed.essay} câu; mức NB ${nextLevelNeed.NB}, TH ${nextLevelNeed.TH}, VD ${nextLevelNeed.VD}, VDC ${nextLevelNeed.VDC}; ${nextCodes} mã đề, ${nextDuration} phút.${generateNow ? ' Em đang tạo đề theo ma trận này.' : ' Thầy xem ở mục Tạo đề, chỉnh thêm nếu cần rồi bấm Sinh đề.'}`;
+    setMatrixMsg(summary);
+    return summary;
+  }
+
+  function runAiExamAction(generateNow = false) {
+    const msg = aiBuildMatrixFromText(generateNow ? 'tạo đề theo ma trận hiện tại' : 'xây ma trận chuẩn', generateNow);
+    setAiMessages((prev) => [...prev, { role: 'assistant', content: msg }]);
+    if (generateNow) setAiGeneratePending(true);
+  }
+
+  useEffect(() => {
+    if (!aiPendingLessons || aiPendingLessons.grade !== mGrade || !scopeLessons.length) return;
+    const names = scopeLessons.filter((l) => aiPendingLessons.titles.includes(lessonTitle(l.name))).map((l) => l.name);
+    if (names.length) { setSelectedLessons(names); setScopeMode('lesson'); setMLesson(names[0]); }
+    setAiPendingLessons(null);
+  }, [scopeLessons, mGrade, aiPendingLessons]);
+
+  useEffect(() => {
+    if (!aiGeneratePending || aiPendingLessons) return;
+    const t = window.setTimeout(() => { setAiGeneratePending(false); void generateExam(); }, 400);
+    return () => window.clearTimeout(t);
+  }, [aiGeneratePending, aiPendingLessons]);
 
   function pickAiImage(file: File) {
     const img = new Image();
@@ -2538,6 +2623,18 @@ function baseChapter(chapter: string): string {
       setAiImage(null);
       setAiStatus('AI: Muse.ai');
       return;
+    }
+    if (!aiImage) {
+      const norm = normalizeAiText(text);
+      const wantsGenerate = /(tao de|sinh de|lam de|tao ma de)/.test(norm);
+      const wantsMatrix = norm.includes('ma tran') && /(tao|xay|lap|dung|chuan)/.test(norm);
+      if (wantsGenerate || wantsMatrix) {
+        const msg = aiBuildMatrixFromText(text, wantsGenerate);
+        setAiMessages([...next, { role: 'assistant', content: msg }]);
+        setAiInput('');
+        if (wantsGenerate) setAiGeneratePending(true);
+        return;
+      }
     }
     if (aiModel.startsWith('meta:') && !canUseMuseAi) {
       setAiMessages([...next, { role: 'assistant', content: 'Muse AI chỉ dành cho tài khoản được quản trị cho phép. Bạn vẫn dùng được Gemini trong ô chọn mô hình nhé.' }]);
@@ -3660,8 +3757,9 @@ function baseChapter(chapter: string): string {
       </nav>
       <button className="ai-bubble no-print" onClick={() => setAiOpen(!aiOpen)} aria-label="Mở chat AI">💬</button>
       {aiOpen && (
-        <section className="ai-panel no-print">
-          <div className="ai-head"><strong>Chat AI Toán</strong><span>{aiStatus}</span><button onClick={() => setAiOpen(false)}>×</button></div>
+        <section className={`ai-panel no-print ${aiExpanded ? 'expanded' : ''}`}>
+          <div className="ai-head"><strong>Chat AI Toán</strong><span>{aiStatus}</span><button onClick={() => setAiExpanded(!aiExpanded)} title={aiExpanded ? 'Thu gọn' : 'Mở rộng'}>{aiExpanded ? '🗗' : '⛶'}</button><button onClick={() => setAiOpen(false)}>×</button></div>
+          <div className="ai-exam-actions"><button onClick={() => runAiExamAction(false)}>AI xây ma trận chuẩn</button><button className="primary" onClick={() => runAiExamAction(true)}>AI tạo đề theo ma trận</button><button onClick={() => { setAiOpen(false); goTab('matrix'); }}>Mở mục Tạo đề</button></div>
           <label className="ai-model-picker">Mô hình AI
             <select value={aiModel} onChange={(e) => { setAiModel(e.target.value); if (e.target.value === 'muse-ai') setAiStatus('AI: Muse.ai — bấm Gửi để mở trang Muse'); try { localStorage.setItem('toan-thpt-ai-model', e.target.value); } catch { /* ignore */ } }}>
               <option value="auto">Tự động (Muse nếu được phép, không thì Gemini)</option>
@@ -3672,7 +3770,7 @@ function baseChapter(chapter: string): string {
           <div className="filters"><button onClick={() => openMuseAi(aiInput.trim())}>Mở Muse.ai</button></div>
           {!canUseMuseAi ? <><p className="muted">Muse AI chỉ dành cho tài khoản được quản trị cho phép hoặc đã mua token Muse. Bạn vẫn dùng được Gemini và AI miễn phí.</p><div className="filters"><button onClick={() => { setAiOpen(false); goTab('payment'); }}>Mua token Muse</button></div></> : !isAdmin ? <><p className="muted">Muse Spark: token còn {(aiMuseUsage?.token_balance ?? museTokenBalance).toLocaleString('vi-VN')} · giới hạn {museDailyLimit} lượt/ngày{aiMuseUsage?.remaining != null ? ` · còn ${aiMuseUsage.remaining} lượt hôm nay` : ''}{aiMuseUsage?.tokens_charged ? ` · vừa trừ ${aiMuseUsage.tokens_charged.toLocaleString('vi-VN')} token` : ''}.</p>{(aiMuseUsage?.token_balance ?? museTokenBalance) <= 5000 && <div className="filters"><button onClick={() => { setAiOpen(false); goTab('payment'); }}>Mua thêm token</button></div>}</> : <p className="muted">Muse AI: quản trị không bị giới hạn lượt.</p>}
           <div className="ai-messages">{aiMessages.map((m, i) => <div key={i} className={`ai-msg ${m.role}`}><MathText text={m.content} /></div>)}{aiBusy && <div className="ai-msg assistant">AI đang trả lời…</div>}</div>
-          {aiImage && <div className="ai-preview"><img src={aiImage.preview} alt="Ảnh bài tập" style={{ maxWidth: 120, borderRadius: 8 }} /><button onClick={() => setAiImage(null)}>Bỏ ảnh</button></div>}<div className="ai-input"><label className="ai-attach">📷 Ảnh<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pickAiImage(f); e.target.value = ''; }} /></label><textarea rows={2} value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder="Hỏi AI về bài toán, đề thi, cách giải…" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendAi(); } }} /><button className="primary" onClick={() => void sendAi()} disabled={aiBusy}>Gửi</button></div>
+          {aiImage && <div className="ai-preview"><img src={aiImage.preview} alt="Ảnh bài tập" style={{ maxWidth: 120, borderRadius: 8 }} /><button onClick={() => setAiImage(null)}>Bỏ ảnh</button></div>}<div className="ai-input"><label className="ai-attach">📷 Ảnh<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pickAiImage(f); e.target.value = ''; }} /></label><textarea rows={2} value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder="Hỏi AI, hoặc bảo: xây ma trận Toán 11 Hàm số liên tục / tạo đề 4 mã…" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendAi(); } }} /><button className="primary" onClick={() => void sendAi()} disabled={aiBusy}>Gửi</button></div>
         </section>
       )}
     </div>
