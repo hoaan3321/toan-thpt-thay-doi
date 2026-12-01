@@ -298,6 +298,11 @@ function downloadText(filename: string, text: string, type = 'text/plain;charset
   URL.revokeObjectURL(a.href);
 }
 
+function downloadCsv(filename: string, rows: (string | number | null | undefined)[][]) {
+  const csv = rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  downloadText(filename, `\uFEFF${csv}`, 'text/csv;charset=utf-8');
+}
+
 function downloadBlob(filename: string, blob: Blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -750,6 +755,8 @@ export default function App() {
   const [referralInput, setReferralInput] = useState('');
   const [referralFromLink, setReferralFromLink] = useState(false);
   const [referralMsg, setReferralMsg] = useState('');
+  const [accountMsg, setAccountMsg] = useState('');
+  const [examSearch, setExamSearch] = useState('');
   const [referralStats, setReferralStats] = useState<{ total: number; rewarded: number; days_earned: number; items: { email_masked: string; role: string; created_at: string; rewarded: boolean }[] } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryToken, setRecoveryToken] = useState('');
@@ -893,6 +900,11 @@ export default function App() {
   const museTokenBalance = profile?.muse_token_balance ?? 0;
   const canUseMuseAi = Boolean(isAdmin || profile?.muse_ai_access || museTokenBalance > 0);
   const museDailyLimit = profile?.muse_daily_limit ?? 20;
+  const filteredExams = exams.filter((ex) => {
+    const q = examSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${ex.title} ${ex.scope_lesson || ''} ${ex.scope_chapter || ''} ${ex.grade}`.toLowerCase().includes(q);
+  });
   const canTeach = Boolean(isTeacher && hasFull);
   const isFreeLimited = Boolean(session && profile && !hasFull);
   const isPermanentFull = Boolean(isAdmin || profile?.full_access);
@@ -1947,6 +1959,26 @@ function baseChapter(chapter: string): string {
     try { await updatePassword(recoveryToken, password); setRecoveryToken(''); signOut(); setSession(null); setProfile(null); setPassword(''); window.history.replaceState(null, '', window.location.pathname); setMatrixMsg('Đã đổi mật khẩu. Đăng nhập bằng mật khẩu mới nhé.'); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
 
+  async function handleChangePassword() {
+    if (!session?.access_token) { setError('Bạn đăng nhập trước rồi đổi mật khẩu nhé.'); return; }
+    if (password.length < 6) { setError('Mật khẩu mới cần ít nhất 6 ký tự.'); return; }
+    try { await updatePassword(session.access_token, password); setPassword(''); setAccountMsg('Đã đổi mật khẩu. Lần đăng nhập sau dùng mật khẩu mới nhé.'); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+
+  function exportUsersCsv() {
+    downloadCsv('nguoi-dung-toan-thay-doi.csv', [
+      ['Email', 'Vai trò', 'Ngày đăng ký', 'Full vĩnh viễn', 'Hạn full', 'Tiếng Anh', 'Muse AI', 'Giới hạn Muse/ngày', 'Token Muse còn', 'Token Muse đã dùng', 'Mã giới thiệu', 'Đã giới thiệu', 'IP gần nhất'],
+      ...profiles.map((pr) => [pr.email, pr.role, pr.created_at, pr.full_access ? 'Có' : 'Không', pr.trial_ends_at, pr.english_access ? 'Có' : 'Không', pr.muse_ai_access ? 'Có' : 'Không', pr.muse_daily_limit ?? 20, pr.muse_token_balance ?? 0, pr.muse_tokens_used ?? 0, pr.referral_code ?? '', pr.referral_count ?? 0, pr.last_ip ?? '']),
+    ]);
+  }
+
+  function exportPaymentsCsv() {
+    downloadCsv('giao-dich-toan-thay-doi.csv', [
+      ['Email', 'Số tiền', 'Sản phẩm', 'Token', 'Ngày gói', 'Trạng thái', 'Nhà cung cấp', 'Mã giao dịch', 'Thời gian', 'Số dư sau giao dịch'],
+      ...paymentTransactions.map((tx) => [tx.email, tx.amount, paymentProductLabel(tx), tx.token_amount ?? 0, tx.package_days, tx.status, tx.provider, tx.transfer_code, tx.created_at, tx.balance_after ?? '']),
+    ]);
+  }
+
   async function handleSignUp() {
     setLoading(true); setError('');
     try {
@@ -2020,6 +2052,24 @@ function baseChapter(chapter: string): string {
       await supabaseDelete('exams', ep, true);
       await loadTeacherData();
       setMatrixMsg(`Đã xóa đề “${exam.title}”.`);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
+  }
+
+  async function duplicateSavedExam(exam: ExamRecord) {
+    if (!session) { setError('Hãy đăng nhập giáo viên trước khi nhân bản đề.'); return; }
+    setLoading(true); setError('');
+    try {
+      await supabaseInsert('exams', {
+        title: `${exam.title} (bản sao)`,
+        grade: exam.grade,
+        scope_chapter: exam.scope_chapter ?? '',
+        scope_lesson: exam.scope_lesson ?? '',
+        matrix: exam.matrix ?? {},
+        codes: exam.codes ?? [],
+        duration_minutes: exam.duration_minutes ?? 45,
+      }, true);
+      await loadTeacherData();
+      setMatrixMsg(`Đã nhân bản đề “${exam.title}”.`);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }
 
@@ -2593,6 +2643,8 @@ function baseChapter(chapter: string): string {
                 {profile?.referral_code && <span>Mã giới thiệu của bạn: <strong>{profile.referral_code}</strong> · Đã giới thiệu {profile.referral_count ?? 0} người (mỗi lượt đúng mã: bạn và bạn của bạn đều được thêm 3 ngày full)</span>}
                 {profile && !profile.referred_by && <div className="filters"><label>Mã giới thiệu<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã của người giới thiệu" /></label><button onClick={() => void applyReferralCode(referralInput)}>Áp dụng mã</button></div>}
                 {referralMsg && <span>{referralMsg}</span>}
+                <div className="filters"><label>Mật khẩu mới<input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ít nhất 6 ký tự" /></label><button onClick={() => setShowPassword(!showPassword)}>{showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</button><button onClick={() => void handleChangePassword()}>Đổi mật khẩu</button></div>
+                {accountMsg && <span>{accountMsg}</span>}
                 <div className="filters"><button onClick={() => goTab('payment')}>Thanh toán / gia hạn</button><button onClick={() => goTab('referral')}>Giới thiệu người dùng</button>{isAdmin && <button onClick={() => goTab('users')}>Quản lý người dùng</button>}<button onClick={() => { signOut(); setSession(null); setProfile(null); setShowAccountMenu(false); }}>Đăng xuất</button></div>
               </div>
             ) : (
@@ -3074,13 +3126,16 @@ function baseChapter(chapter: string): string {
             <h3>Đề đã lưu</h3>
             {!session && <p className="muted">Đăng nhập giáo viên để lưu và xem các đề đã tạo.</p>}
             {session && exams.length === 0 && <p className="muted">Chưa có đề nào được lưu. Sinh mã đề rồi bấm “Lưu đề” nhé.</p>}
-            {session && exams.map((ex) => (
+            {session && exams.length > 0 && <div className="filters"><label>Tìm đề đã lưu<input value={examSearch} onChange={(e) => setExamSearch(e.target.value)} placeholder="Nhập tên đề, bài hoặc lớp…" /></label></div>}
+            {session && exams.length > 0 && filteredExams.length === 0 && <p className="muted">Không tìm thấy đề phù hợp.</p>}
+            {session && filteredExams.map((ex) => (
               <article className="question" key={ex.id}>
                 <p><strong>{ex.title}</strong> · Lớp {ex.grade} · {(ex.codes ?? []).length} mã đề · {ex.duration_minutes ?? 45} phút</p>
                 <p className="meta">{ex.scope_lesson || ex.scope_chapter || 'Toàn khối'}{ex.created_at ? ` · ${new Date(ex.created_at).toLocaleString('vi-VN')}` : ''}</p>
                 <div className="filters">
                   <button onClick={() => void openSavedExam(ex)}>Xem / In đề</button>
                   <button onClick={() => void assignSavedExam(ex)}>Giao bài</button>
+                  <button onClick={() => void duplicateSavedExam(ex)}>Nhân bản</button>
                   <button onClick={() => void deleteSavedExam(ex)}>Xóa</button>
                 </div>
               </article>
@@ -3095,7 +3150,9 @@ function baseChapter(chapter: string): string {
             <h3>Danh sách đề đã tạo</h3>
             {!session && <p className="muted">Đăng nhập giáo viên để xem các đề đã tạo và đã lưu.</p>}
             {session && exams.length === 0 && <p className="muted">Chưa có đề nào. Vào mục Tạo đề theo ma trận để sinh mã đề, đề sẽ tự lưu vào đây.</p>}
-            {session && exams.map((ex) => (
+            {session && exams.length > 0 && <div className="filters"><label>Tìm đề đã tạo<input value={examSearch} onChange={(e) => setExamSearch(e.target.value)} placeholder="Nhập tên đề, bài hoặc lớp…" /></label></div>}
+            {session && exams.length > 0 && filteredExams.length === 0 && <p className="muted">Không tìm thấy đề phù hợp.</p>}
+            {session && filteredExams.map((ex) => (
               <article className="question" key={ex.id}>
                 <p><strong>{ex.title}</strong> · Lớp {ex.grade} · {(ex.codes ?? []).length} mã đề · {ex.duration_minutes ?? 45} phút</p>
                 <p className="meta">{ex.scope_lesson || ex.scope_chapter || 'Toàn khối'}{ex.created_at ? ` · ${new Date(ex.created_at).toLocaleString('vi-VN')}` : ''}</p>
@@ -3103,6 +3160,7 @@ function baseChapter(chapter: string): string {
                   <button className="primary" onClick={() => void openCreatedExam(ex)}>Xem ma trận & đáp án</button>
                   <button onClick={() => void openSavedExam(ex)}>In đề</button>
                   <button onClick={() => void assignSavedExam(ex)}>Giao bài</button>
+                  <button onClick={() => void duplicateSavedExam(ex)}>Nhân bản</button>
                   <button onClick={() => void deleteSavedExam(ex)}>Xóa</button>
                 </div>
               </article>
@@ -3449,7 +3507,7 @@ function baseChapter(chapter: string): string {
             <h3>{isAdmin ? 'Yêu cầu thanh toán/gia hạn' : 'Lịch sử yêu cầu của bạn'}</h3>
             {!session && <p className="muted">Đăng nhập để xem lịch sử yêu cầu gia hạn.</p>}
             {session && paymentRequests.length === 0 && <p className="muted">Chưa có yêu cầu gia hạn nào.</p>}
-            {paymentTransactions.length > 0 && <><h3>Sổ giao dịch</h3>{paymentTransactions.map((tx) => <article className="question" key={tx.id}><p><strong>{tx.email}</strong> · +{Number(tx.amount).toLocaleString('vi-VN')}đ · {paymentProductLabel(tx)} · {tx.status === 'paid' ? 'Hoàn thành' : tx.status}</p><p className="meta">{new Date(tx.created_at).toLocaleString('vi-VN')} · Mã: {tx.transfer_code || '—'} · Số dư sau giao dịch: {tx.balance_after ? `${Number(tx.balance_after).toLocaleString('vi-VN')}đ` : '—'}</p></article>)}</>}
+            {paymentTransactions.length > 0 && <><h3>Sổ giao dịch</h3><div className="filters"><button onClick={exportPaymentsCsv}>Xuất CSV giao dịch</button></div>{paymentTransactions.map((tx) => <article className="question" key={tx.id}><p><strong>{tx.email}</strong> · +{Number(tx.amount).toLocaleString('vi-VN')}đ · {paymentProductLabel(tx)} · {tx.status === 'paid' ? 'Hoàn thành' : tx.status}</p><p className="meta">{new Date(tx.created_at).toLocaleString('vi-VN')} · Mã: {tx.transfer_code || '—'} · Số dư sau giao dịch: {tx.balance_after ? `${Number(tx.balance_after).toLocaleString('vi-VN')}đ` : '—'}</p></article>)}</>}
             {paymentRequests.map((req) => (
               <article className="question" key={req.id}>
                 <p><strong>{req.email}</strong> · {paymentProductLabel(req)} · {req.amount.toLocaleString('vi-VN')}đ · {req.status === 'pending' ? 'Chờ xác nhận' : req.status === 'approved' ? 'Đã gia hạn' : req.status === 'paid' ? 'Đã thanh toán' : 'Đã từ chối'}</p>
@@ -3473,6 +3531,8 @@ function baseChapter(chapter: string): string {
               <label>Tìm email<input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Nhập email…" /></label>
               <label>Lọc<select value={userFilter} onChange={(e) => setUserFilter(e.target.value as typeof userFilter)}><option value="all">Tất cả</option><option value="student">Học sinh</option><option value="teacher">Giáo viên</option><option value="trial">Full có hạn</option><option value="full">Full</option><option value="english">Có tiếng Anh</option><option value="requested">Đang yêu cầu tiếng Anh</option><option value="limited">Giới hạn</option><option value="muse">Có Muse AI</option></select></label>
               <button onClick={() => void loadProfiles()}>Tải lại</button>
+              <button onClick={exportUsersCsv}>Xuất CSV người dùng</button>
+              <button onClick={exportPaymentsCsv} disabled={!paymentTransactions.length}>Xuất CSV giao dịch</button>
             </div>
           </section>
           {(() => {
@@ -3610,7 +3670,7 @@ function baseChapter(chapter: string): string {
             </select>
           </label>
           <div className="filters"><button onClick={() => openMuseAi(aiInput.trim())}>Mở Muse.ai</button></div>
-          {!canUseMuseAi ? <p className="muted">Muse AI chỉ dành cho tài khoản được quản trị cho phép hoặc đã mua token Muse. Bạn vẫn dùng được Gemini.</p> : !isAdmin ? <p className="muted">Muse AI: token còn {(aiMuseUsage?.token_balance ?? museTokenBalance).toLocaleString('vi-VN')} · giới hạn {museDailyLimit} lượt/ngày{aiMuseUsage?.remaining != null ? ` · còn ${aiMuseUsage.remaining} lượt hôm nay` : ''}.</p> : <p className="muted">Muse AI: quản trị không bị giới hạn lượt.</p>}
+          {!canUseMuseAi ? <><p className="muted">Muse AI chỉ dành cho tài khoản được quản trị cho phép hoặc đã mua token Muse. Bạn vẫn dùng được Gemini và AI miễn phí.</p><div className="filters"><button onClick={() => { setAiOpen(false); goTab('payment'); }}>Mua token Muse</button></div></> : !isAdmin ? <><p className="muted">Muse Spark: token còn {(aiMuseUsage?.token_balance ?? museTokenBalance).toLocaleString('vi-VN')} · giới hạn {museDailyLimit} lượt/ngày{aiMuseUsage?.remaining != null ? ` · còn ${aiMuseUsage.remaining} lượt hôm nay` : ''}{aiMuseUsage?.tokens_charged ? ` · vừa trừ ${aiMuseUsage.tokens_charged.toLocaleString('vi-VN')} token` : ''}.</p>{(aiMuseUsage?.token_balance ?? museTokenBalance) <= 5000 && <div className="filters"><button onClick={() => { setAiOpen(false); goTab('payment'); }}>Mua thêm token</button></div>}</> : <p className="muted">Muse AI: quản trị không bị giới hạn lượt.</p>}
           <div className="ai-messages">{aiMessages.map((m, i) => <div key={i} className={`ai-msg ${m.role}`}><MathText text={m.content} /></div>)}{aiBusy && <div className="ai-msg assistant">AI đang trả lời…</div>}</div>
           {aiImage && <div className="ai-preview"><img src={aiImage.preview} alt="Ảnh bài tập" style={{ maxWidth: 120, borderRadius: 8 }} /><button onClick={() => setAiImage(null)}>Bỏ ảnh</button></div>}<div className="ai-input"><label className="ai-attach">📷 Ảnh<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) pickAiImage(f); e.target.value = ''; }} /></label><textarea rows={2} value={aiInput} onChange={(e) => setAiInput(e.target.value)} placeholder="Hỏi AI về bài toán, đề thi, cách giải…" onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void sendAi(); } }} /><button className="primary" onClick={() => void sendAi()} disabled={aiBusy}>Gửi</button></div>
         </section>

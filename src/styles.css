@@ -338,8 +338,8 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
   .hero-actions button { flex: 1 1 100%; }
 }
 
-.ai-model-picker { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-.ai-model-picker select { flex: 1; min-height: 38px; }
+.ai-model-picker { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 8px; white-space: nowrap; }
+.ai-model-picker select { flex: 1; min-width: 0; min-height: 38px; }
 
 /* ---------- Trang đăng nhập / đăng ký ---------- */
 .auth-page { display: grid; place-items: center; min-height: 100vh; }
