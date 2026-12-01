@@ -113,7 +113,7 @@ const PAYMENT_PACKAGES = [
 ];
 
 const MUSE_TOKEN_PACKAGES = [
-  { tokens: 100000, amount: 19000, label: 'Muse 100.000 token', desc: 'Dùng Muse AI theo token thật, trừ dần sau mỗi câu trả lời.' },
+  { tokens: 100000, amount: 19000, label: 'Muse 100.000 token', desc: 'Dùng Muse Spark 1.3 theo token thật, trừ dần sau mỗi câu trả lời.' },
   { tokens: 300000, amount: 49000, label: 'Muse 300.000 token', desc: 'Gói tiết kiệm cho người dùng Muse AI thường xuyên.' },
   { tokens: 1000000, amount: 129000, label: 'Muse 1.000.000 token', desc: 'Gói lớn cho giáo viên dùng Muse AI nhiều.' },
 ];
@@ -3426,7 +3426,7 @@ function baseChapter(chapter: string): string {
             </div>
             {session && <div className="filters"><button className="primary" onClick={() => void createPaymentRequest()}>Tạo giao dịch gia hạn {paymentPackage} ngày</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button><span className="muted">Sau khi tạo giao dịch, quét QR bên dưới để chuyển đúng số tiền và đúng mã giao dịch. App tự kiểm tra mỗi 10 giây; thanh toán hoàn thành là full tính năng mở ngay.</span></div>}
             <h3>Gói token Muse AI</h3>
-            <p className="muted">Mua token để dùng Muse AI theo lượng token thật. Thanh toán hoàn thành, hệ thống tự cộng token và mở quyền Muse AI cho tài khoản. Token không hết hạn theo gói ngày.</p>
+            <p className="muted">Mua token để dùng Muse Spark 1.3 theo lượng token thật. Thanh toán hoàn thành, hệ thống tự cộng token và mở quyền Muse Spark cho tài khoản. Token không hết hạn theo gói ngày. Muse Wonder chỉ dành cho quản trị.</p>
             <div className="grid">
               {MUSE_TOKEN_PACKAGES.map((pack) => (
                 <article className={`card package-card ${museTokenPackage === pack.tokens ? 'selected' : ''}`} key={pack.tokens}>

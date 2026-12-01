@@ -224,7 +224,7 @@ async function consumeMuseQuota(access) {
 export default async function handler(req, res) {
   const catalog = modelCatalog();
   const access = await getMuseAccess(req);
-  const visibleCatalog = access.allowed ? catalog : catalog.filter((m) => m.provider !== 'meta');
+  const visibleCatalog = catalog.filter((m) => access.admin ? true : access.allowed ? m.id !== 'meta:muse-wonder-1.0' : m.provider !== 'meta');
   const list = [...new Set(visibleCatalog.map((m) => m.provider))];
   if (req.method === 'GET') {
     res.status(200).json({ enabled: visibleCatalog.length > 0, providers: list, models: visibleCatalog.map(({ id, label, provider }) => ({ id, label, provider })), museAccess: access.usage || { allowed: access.allowed, admin: access.admin } });
@@ -264,7 +264,11 @@ export default async function handler(req, res) {
   const wantedMeta = wanted.startsWith('meta:');
   const autoMode = !wanted || wanted === 'auto';
   let quota = null;
-  let ordered = [...catalog];
+  let ordered = [...visibleCatalog];
+  if (!access.admin && wanted === 'meta:muse-wonder-1.0') {
+    res.status(403).json({ error: 'Muse Wonder chỉ dành cho quản trị. Token Muse chỉ dùng Muse Spark 1.3.' });
+    return;
+  }
   if (!access.allowed) {
     if (wantedMeta) {
       res.status(403).json({ error: 'Muse AI chỉ dành cho tài khoản được quản trị cho phép.' });
