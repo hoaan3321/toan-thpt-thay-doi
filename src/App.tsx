@@ -107,6 +107,7 @@ interface PaymentTransaction {
 }
 
 const OFFICIAL_PRICE_START = new Date('2026-12-25T00:00:00+07:00').getTime();
+const ADMIN_ZALO_URL = 'https://zalo.me/0812144546';
 const PAYMENT_PACKAGES = [
   { days: 7, amount: 49000, officialAmount: 79000, label: 'Gói 7 ngày', desc: 'Gia hạn full tính năng trong 7 ngày.' },
   { days: 30, amount: 99000, officialAmount: 160000, label: 'Gói 30 ngày', desc: 'Gia hạn full tính năng trong 30 ngày, tiết kiệm hơn gói 7 ngày.' },
@@ -2605,6 +2606,10 @@ function baseChapter(chapter: string): string {
     img.src = URL.createObjectURL(file);
   }
 
+  function openAdminZalo() {
+    window.open(ADMIN_ZALO_URL, '_blank', 'noopener,noreferrer');
+  }
+
   function openMuseAi(prompt?: string) {
     const text = (prompt ?? '').trim();
     if (text) { try { void navigator.clipboard?.writeText(text); } catch { /* ignore */ } }
@@ -2672,6 +2677,7 @@ function baseChapter(chapter: string): string {
               <li>Tạo đề theo ma trận, in đề/đáp án chuẩn Word</li>
               <li>Giao bài, chấm tự động, xem kết quả và trò chơi ôn tập</li>
             </ul>
+            <div className="filters"><button className="zalo-btn" onClick={openAdminZalo}>Liên hệ admin qua Zalo</button></div>
           </section>
           {error && <section className="notice danger">{error} <button onClick={() => setError('')}>Đóng</button></section>}
           {matrixMsg && <p className="notice">{matrixMsg}</p>}
@@ -2742,7 +2748,7 @@ function baseChapter(chapter: string): string {
                 {referralMsg && <span>{referralMsg}</span>}
                 <div className="filters"><label>Mật khẩu mới<input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Ít nhất 6 ký tự" /></label><button onClick={() => setShowPassword(!showPassword)}>{showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</button><button onClick={() => void handleChangePassword()}>Đổi mật khẩu</button></div>
                 {accountMsg && <span>{accountMsg}</span>}
-                <div className="filters"><button onClick={() => goTab('payment')}>Thanh toán / gia hạn</button><button onClick={() => goTab('referral')}>Giới thiệu người dùng</button>{isAdmin && <button onClick={() => goTab('users')}>Quản lý người dùng</button>}<button onClick={() => { signOut(); setSession(null); setProfile(null); setShowAccountMenu(false); }}>Đăng xuất</button></div>
+                <div className="filters"><button onClick={() => goTab('payment')}>Thanh toán / gia hạn</button><button onClick={() => goTab('referral')}>Giới thiệu người dùng</button><button className="zalo-btn" onClick={openAdminZalo}>Liên hệ admin qua Zalo</button>{isAdmin && <button onClick={() => goTab('users')}>Quản lý người dùng</button>}<button onClick={() => { signOut(); setSession(null); setProfile(null); setShowAccountMenu(false); }}>Đăng xuất</button></div>
               </div>
             ) : (
               <div className="filters account-form">
@@ -2806,6 +2812,7 @@ function baseChapter(chapter: string): string {
             <div className="filters">
               <button className="primary" onClick={() => goTab('payment')}>Gia hạn full tính năng</button>
               <button onClick={() => goTab('referral')}>Giới thiệu nhận thêm ngày</button>
+              <button className="zalo-btn" onClick={openAdminZalo}>Liên hệ admin qua Zalo</button>
               <button onClick={() => goTab('take')}>Làm bài theo mã</button>
             </div>
           </section>
@@ -3595,6 +3602,7 @@ function baseChapter(chapter: string): string {
             </div>
             {session && <div className="filters"><button className="primary" onClick={() => void createPaymentRequest('muse_tokens')}>Tạo giao dịch mua {museTokenPackage.toLocaleString('vi-VN')} token Muse</button><span className="muted">Số dư token Muse hiện tại: {isAdmin ? 'Quản trị không giới hạn' : `${museTokenBalance.toLocaleString('vi-VN')} token`}.</span></div>}
             {session && (() => { const own = isAdmin ? paymentRequests : paymentRequests.filter((r) => r.user_id === session.user?.id); const paidTotal = own.filter((r) => r.status === 'paid' || r.status === 'approved').reduce((sum, r) => sum + Number(r.amount || 0), 0); const pending = own.filter((r) => r.status === 'pending').length; const daysLeft = profile ? Math.max(0, Math.ceil((new Date(profile.trial_ends_at).getTime() - Date.now()) / 86400000)) : 0; return <div className="grid"><section className="card"><h3>Số dư đã thanh toán</h3><p className="big">{paidTotal.toLocaleString('vi-VN')}đ</p></section><section className="card"><h3>Thời hạn full còn lại</h3><p className="big">{isAdmin || profile?.full_access ? 'Vĩnh viễn' : `${daysLeft} ngày`}</p></section><section className="card"><h3>Giao dịch chờ hoàn thành</h3><p className="big">{pending}</p><p className="muted">Kiểm tra lần cuối: {paymentLastCheck || '—'}</p></section><section className="card"><h3>Token Muse còn lại</h3><p className="big">{isAdmin ? 'Không giới hạn' : museTokenBalance.toLocaleString('vi-VN')}</p></section></div>; })()}
+            <section className="card"><h3>Cần hỗ trợ thanh toán hoặc tài khoản?</h3><p className="muted">Nhắn admin qua Zalo để được hỗ trợ gia hạn, mua token Muse, cấp quyền hoặc xử lý lỗi tài khoản.</p><div className="filters"><button className="zalo-btn" onClick={openAdminZalo}>Liên hệ admin qua Zalo</button></div></section>
             {session && profile?.referral_code && <section className="card"><h3>Giới thiệu bạn bè — cả hai cùng được thêm 3 ngày full</h3><p>Mã giới thiệu của bạn: <span className="payment-code">{profile.referral_code}</span></p><p className="muted">Bạn bè đăng ký và nhập đúng mã của bạn trong 7 ngày đầu sẽ được thêm 3 ngày full tính năng, bạn cũng được thêm 3 ngày (tối đa 10 lượt nhận thưởng). Đã giới thiệu: {profile.referral_count ?? 0} người.</p><div className="filters"><button onClick={() => void copyReferralText(profile.referral_code!, 'mã giới thiệu')}>Sao chép mã</button><button onClick={() => void copyReferralText(`${window.location.origin}${window.location.pathname}?ref=${profile.referral_code}`, 'link giới thiệu')}>Sao chép link giới thiệu</button></div>{!profile.referred_by && <div className="filters"><label>Mã giới thiệu của người giới thiệu bạn<input value={referralInput} onChange={(e) => setReferralInput(e.target.value)} placeholder="Nhập mã để được thêm 3 ngày full" /></label><button className="primary" onClick={() => void applyReferralCode(referralInput)}>Áp dụng mã</button></div>}{referralMsg && <p className="notice">{referralMsg}</p>}</section>}
             {session && (() => { const ownPending = paymentRequests.find((r) => r.user_id === session.user?.id && r.status === 'pending'); if (!ownPending) return null; const code = ownPending.transfer_code || ownPending.note; const qrUrl = paymentQrUrl(paymentSettings, ownPending); const maskedAccount = paymentSettings?.account_number ? `••••${paymentSettings.account_number.slice(-4)}` : ''; return <section className="card payment-qr"><h3>Quét QR để thanh toán</h3>{qrUrl ? <><img src={qrUrl} alt={`QR thanh toán ${code}`} /><p><strong>{ownPending.amount.toLocaleString('vi-VN')}đ</strong> · {paymentProductLabel(ownPending)}</p><p className="meta">{paymentSettings?.bank_id} · {maskedAccount}{paymentSettings?.account_name ? ` · ${paymentSettings.account_name}` : ''}</p><p>Nội dung chuyển khoản: <span className="payment-code">{code}</span></p><div className="filters"><button onClick={() => void navigator.clipboard?.writeText(code)}>Sao chép mã</button><button onClick={() => void checkPaymentNow()}>Kiểm tra thanh toán ngay</button></div></> : <p className="notice">QR chưa sẵn sàng vì quản trị chưa nhập tài khoản nhận tiền. Giao dịch vẫn chờ với mã <span className="payment-code">{code}</span>.</p>}</section>; })()}
             {isAdmin && <section className="card"><h3>Cấu hình QR nhận tiền</h3><div className="filters"><label>Mã ngân hàng<input value={paymentBankId} onChange={(e) => setPaymentBankId(e.target.value)} placeholder="TPB" /></label><label>Số tài khoản nhận tiền<input value={paymentAccountNumber} onChange={(e) => setPaymentAccountNumber(e.target.value)} placeholder="Nhập số tài khoản TPBank" inputMode="numeric" /></label><label>Tên chủ tài khoản<input value={paymentAccountName} onChange={(e) => setPaymentAccountName(e.target.value)} placeholder="Y DOI BOL" /></label><button className="primary" onClick={() => void savePaymentSettings()}>Lưu cấu hình QR</button></div>{paymentSettingsMsg && <p className="notice">{paymentSettingsMsg}</p>}</section>}
@@ -3746,6 +3754,7 @@ function baseChapter(chapter: string): string {
           {!isFreeLimited && <button onClick={() => goTab('bank')}>Ngân hàng</button>}
           <button onClick={() => goTab('english')}>Toán tiếng Anh</button>
           <button onClick={() => goTab('payment')}>Gia hạn</button>
+          <button className="zalo-btn" onClick={openAdminZalo}>Liên hệ admin qua Zalo</button>
         </div>
       </footer>
       <nav className="bottom-nav no-print" aria-label="Điều hướng chính">
