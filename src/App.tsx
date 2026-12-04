@@ -68,6 +68,7 @@ interface Profile {
   referred_by?: string | null;
   referral_count?: number;
   last_ip?: string | null;
+  must_change_password?: boolean;
 }
 
 interface EnglishVocabulary { id: string; grade: number; lesson: string; lesson_vi: string; term: string; meaning: string; freq: number; ipa?: string; }
@@ -762,6 +763,8 @@ export default function App() {
   const [referralStats, setReferralStats] = useState<{ total: number; rewarded: number; days_earned: number; items: { email_masked: string; role: string; created_at: string; rewarded: boolean }[] } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryToken, setRecoveryToken] = useState('');
+  const [forcedPassword, setForcedPassword] = useState('');
+  const [forcedPasswordMsg, setForcedPasswordMsg] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [userSearch, setUserSearch] = useState(''); const [grantDays, setGrantDays] = useState<Record<string, string>>({}); const [museLimits, setMuseLimits] = useState<Record<string, string>>({}); const [museTokenAdds, setMuseTokenAdds] = useState<Record<string, string>>({}); const [adminUserMsg, setAdminUserMsg] = useState('');
@@ -1951,7 +1954,29 @@ function baseChapter(chapter: string): string {
 
   async function handleRecover() {
     if (!email.trim()) { setError('Nhập email rồi bấm Quên mật khẩu nhé.'); return; }
-    try { await recoverPassword(email.trim()); setMatrixMsg('Đã gửi email đặt lại mật khẩu. Kiểm tra hộp thư nhé.'); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    try {
+      const res = await fetch('/api/forgot-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim() }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (data.mode === 'temp_password') setMatrixMsg('Đã gửi mật khẩu tạm thời vào email. Đăng nhập bằng mật khẩu đó rồi đổi mật khẩu mới ngay nhé.');
+      else if (data.mode === 'recovery_link') setMatrixMsg('Đã gửi email đặt lại mật khẩu. Kiểm tra hộp thư nhé.');
+      else setMatrixMsg('Nếu email có tài khoản, hướng dẫn lấy lại mật khẩu đã được gửi vào hộp thư nhé.');
+    } catch {
+      try { await recoverPassword(email.trim()); setMatrixMsg('Đã gửi email đặt lại mật khẩu. Kiểm tra hộp thư nhé.'); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    }
+  }
+
+  async function handleForcedChangePassword() {
+    if (!session?.access_token) { setError('Bạn đăng nhập trước rồi đổi mật khẩu nhé.'); return; }
+    if (forcedPassword.length < 6) { setForcedPasswordMsg('Mật khẩu mới cần ít nhất 6 ký tự.'); return; }
+    try {
+      await updatePassword(session.access_token, forcedPassword);
+      await supabaseRpc('clear_must_change_password', {}, true);
+      setForcedPassword('');
+      setPassword('');
+      setProfile((prev) => (prev ? { ...prev, must_change_password: false } : prev));
+      setMatrixMsg('Đã đổi mật khẩu mới. Lần đăng nhập sau dùng mật khẩu mới nhé.');
+    } catch (e) { setForcedPasswordMsg(e instanceof Error ? e.message : String(e)); }
   }
 
   async function handleResend() {
@@ -2711,6 +2736,24 @@ function baseChapter(chapter: string): string {
             </>
           )}
           <button className="install-btn" onClick={() => void installApp()}>📲 Cài ứng dụng</button>
+        </section>
+      </div>
+    );
+  }
+
+  if (session && profile?.must_change_password) {
+    return (
+      <div className="app auth-page">
+        <section className="card auth-card">
+          <div className="auth-brand"><span className="brand-mark">∑</span><div><strong>Toán Thầy Đôi - Love Math</strong><small>Đổi mật khẩu mới để tiếp tục</small></div></div>
+          <section className="notice">Bạn đang dùng mật khẩu tạm thời. Hãy đổi sang mật khẩu mới ngay để tiếp tục sử dụng tài khoản.</section>
+          {forcedPasswordMsg && <section className="notice danger">{forcedPasswordMsg} <button onClick={() => setForcedPasswordMsg('')}>Đóng</button></section>}
+          <div className="filters account-form">
+            <label>Mật khẩu mới<input type={showPassword ? 'text' : 'password'} value={forcedPassword} onChange={(e) => setForcedPassword(e.target.value)} placeholder="Ít nhất 6 ký tự" /></label>
+            <button onClick={() => setShowPassword(!showPassword)}>{showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</button>
+            <button className="primary" onClick={() => void handleForcedChangePassword()}>Đổi mật khẩu mới</button>
+            <button onClick={() => { signOut(); setSession(null); setProfile(null); }}>Đăng xuất</button>
+          </div>
         </section>
       </div>
     );
