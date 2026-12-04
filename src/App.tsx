@@ -1813,7 +1813,30 @@ function fmtPts(n: number, en: boolean): string {
   return en ? String(v) : String(v).replace('.', ',');
 }
 
+const LESSON_SEMESTER: Record<string, 'hk1' | 'hk2'> = {
+  '1|Phép cộng, phép trừ trong phạm vi 20': 'hk1', '1|Hình học phẳng cơ bản': 'hk1',
+  '1|Các số đến 100': 'hk2', '1|Phép cộng, phép trừ trong phạm vi 100': 'hk2', '1|Thời gian': 'hk2',
+  '2|Phép cộng, phép trừ trong phạm vi 100': 'hk1', '2|Hình học và đo lường': 'hk1',
+  '2|Phép nhân, phép chia': 'hk2', '2|Phép cộng, phép trừ trong phạm vi 1000': 'hk2', '2|Đo lường': 'hk2', '2|Thống kê cơ bản': 'hk2',
+  '3|Các số đến 100000': 'hk1', '3|Phép nhân, phép chia trong phạm vi 100000': 'hk1', '3|Đo lường': 'hk1',
+  '3|Phân số': 'hk2', '3|Hình học phẳng': 'hk2',
+  '4|Số tự nhiên': 'hk1', '4|Góc và đo góc': 'hk1',
+  '4|Phân số': 'hk2', '4|Phép tính với phân số': 'hk2', '4|Hình học phẳng': 'hk2', '4|Thống kê và xác suất': 'hk2',
+  '5|Phép tính với số thập phân': 'hk1', '5|Diện tích và thể tích': 'hk1',
+  '5|Tỉ số và tỉ lệ': 'hk2', '5|Chuyển động đều': 'hk2',
+  '6|Tập hợp số tự nhiên': 'hk1', '6|Tính chia hết': 'hk1', '6|Số nguyên': 'hk1',
+  '6|Phân số': 'hk2', '6|Số thập phân': 'hk2', '6|Hình học phẳng': 'hk2', '6|Thống kê và xác suất': 'hk2',
+  '7|Số hữu tỉ': 'hk1', '7|Số thực': 'hk1', '7|Đường thẳng song song': 'hk1',
+  '7|Tỉ lệ thức': 'hk2', '7|Biểu thức đại số': 'hk2', '7|Tam giác': 'hk2', '7|Hình khối trong thực tiễn': 'hk2', '7|Thống kê và xác suất': 'hk2',
+  '8|Đa thức': 'hk1', '8|Hằng đẳng thức': 'hk1', '8|Tứ giác': 'hk1', '8|Định lí Pythagore': 'hk1', '8|Dữ liệu và biểu đồ': 'hk1',
+  '8|Phân thức đại số': 'hk2', '8|Phương trình bậc nhất': 'hk2', '8|Hàm số bậc nhất': 'hk2', '8|Định lí Thales': 'hk2', '8|Tam giác đồng dạng': 'hk2', '8|Hình chóp': 'hk2', '8|Xác suất': 'hk2',
+  '9|Phương trình quy về phương trình bậc nhất một ẩn': 'hk1', '9|Hệ phương trình': 'hk1', '9|Bất đẳng thức và tính chất': 'hk1', '9|Bất phương trình bậc nhất một ẩn': 'hk1', '9|Căn bậc hai': 'hk1', '9|Tỉ số lượng giác của góc nhọn': 'hk1', '9|Một số hệ thức giữa cạnh, góc trong tam giác vuông và ứng dụng': 'hk1', '9|Đường tròn': 'hk1',
+  '9|Hàm số bậc hai': 'hk2', '9|Phương trình bậc hai': 'hk2', '9|Thống kê và xác suất': 'hk2', '9|Hình học không gian': 'hk2',
+};
+
 function semesterOfLesson(name: string, grade: number): 'hk1' | 'hk2' | 'all' {
+  const mapped = LESSON_SEMESTER[`${grade}|${lessonTitle(name)}`];
+  if (mapped) return mapped;
   const ch = baseChapter(name) || name;
   if (/Chuyên đề/.test(ch)) return 'hk2';
   const m = ch.match(/Chương\s+([IVX]+)/);
