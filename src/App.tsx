@@ -878,13 +878,16 @@ export default function App() {
     const lessonOf = (q: Question) => (q.lesson ?? '').trim() || lessonTitle(q.chapter) || baseChapter(q.chapter) || 'Chưa phân bài';
     const lessonRank = (q: Question) => { const idx = (ENGLISH_LESSONS[q.grade] ?? []).indexOf(lessonOf(q)); return idx >= 0 ? idx : 999; };
     const levelRank = (l: string) => { const idx = LEVELS.indexOf(l as Level); return idx >= 0 ? idx : 99; };
-    const sorted = [...questions].sort((a, b) => lessonRank(a) - lessonRank(b) || lessonOf(a).localeCompare(lessonOf(b), 'vi') || levelRank(a.level) - levelRank(b.level) || a.dang.localeCompare(b.dang, 'vi') || a.id - b.id);
+    void lessonRank; void levelRank;
+    const sorted = [...questions].sort((a, b) => b.id - a.id);
     const groups: { lesson: string; level: string; dang: string; items: Question[] }[] = [];
+    const groupIndex = new Map<string, number>();
     for (const q of sorted) {
       const lesson = lessonOf(q);
-      const last = groups[groups.length - 1];
-      if (last && last.lesson === lesson && last.level === q.level && last.dang === q.dang) last.items.push(q);
-      else groups.push({ lesson, level: q.level, dang: q.dang, items: [q] });
+      const key = `${lesson}|${q.level}|${q.dang}`;
+      const idx = groupIndex.get(key);
+      if (idx === undefined) { groupIndex.set(key, groups.length); groups.push({ lesson, level: q.level, dang: q.dang, items: [q] }); }
+      else groups[idx].items.push(q);
     }
     return groups;
   }, [questions]);
@@ -1416,7 +1419,7 @@ export default function App() {
       setEnglishTotal(total);
       const p = new URLSearchParams(englishParams);
       p.set('select', '*');
-      p.set('order', 'id.asc');
+      p.set('order', 'id.desc');
       p.set('limit', String(pageSize));
       p.set('offset', String(nextPage * pageSize));
       setEnglishQuestions(await supabaseGet<EnglishQuestion[]>('english_questions', p, true));
@@ -1483,7 +1486,7 @@ export default function App() {
       setBankTotal(total);
       const p = new URLSearchParams(bankParams);
       p.set('select', '*');
-      p.set('order', 'lesson.asc,level.asc,dang.asc,id.asc');
+      p.set('order', 'id.desc');
       p.set('limit', String(pageSize));
       p.set('offset', String(nextPage * pageSize));
       setQuestions(await supabaseGet<Question[]>('questions', p));
