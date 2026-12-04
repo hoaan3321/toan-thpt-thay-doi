@@ -123,7 +123,8 @@ export async function supabaseRpc<T>(fn: string, args: Record<string, unknown>, 
     throw new Error('Mạng đang chập chờn, thầy bấm lại giúp em nhé.');
   }
   if (!res.ok) throw new Error(await parseError(res));
-  return (await res.json()) as T;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
 }
 
 export async function supabaseCount(path: string, params: URLSearchParams, useAuth = false): Promise<number> {
