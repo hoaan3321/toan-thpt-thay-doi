@@ -628,7 +628,141 @@ function distributeByWeights(total: number, weights: number[]): number[] {
   return out;
 }
 
-function autoLevelNeed(partNeed: Record<QType, number>): Record<Level, number> {
+function gcdNum(a: number, b: number): number { return b === 0 ? a : gcdNum(b, a % b); }
+function lcmNum(a: number, b: number): number { return (a / gcdNum(a, b)) * b; }
+
+function solveTargetCells(partNeed: Record<QType, number>, partPoints: Record<QType, number>, capacity?: Record<Level, Record<QType, number>>): Record<Level, Record<QType, number>> | null {
+  const qs = QTYPES.filter((q) => partNeed[q] > 0);
+  const out = {} as Record<Level, Record<QType, number>>;
+  for (const l of LEVELS) { out[l] = {} as Record<QType, number>; for (const q of QTYPES) out[l][q] = 0; }
+  if (!qs.length) return out;
+  const capOf = (l: Level, q: QType) => (capacity ? capacity[l][q] : 999);
+  for (const q of qs) { if (LEVELS.reduce((s, l) => s + capOf(l, q), 0) < partNeed[q]) return null; }
+  const L = qs.reduce((a, q) => lcmNum(a, partNeed[q]), 1);
+  const perQ = {} as Record<QType, number>;
+  for (const q of QTYPES) perQ[q] = partNeed[q] > 0 ? Math.round(partPoints[q] * 100) * (L / partNeed[q]) : 0;
+  const totalU = qs.reduce((s, q) => s + perQ[q] * partNeed[q], 0);
+  const targetNB = totalU * 0.4;
+  const targetTH = totalU * 0.3;
+  const targetVD = totalU * 0.175;
+  const targetVDC = totalU * 0.125;
+  const idealGroup: Record<QType, [number, number, number]> = {
+    single: [0.75, 0.25, 0],
+    tf: [0, 0.5, 0.5],
+    short: [0.5, 0.25, 0.25],
+    essay: [0.25, 0.25, 0.5],
+  };
+  type Assign = { pref: number; picks: Record<string, [number, number, number]> };
+  let dp = new Map<string, Assign>();
+  dp.set('0|0', { pref: 0, picks: {} });
+  for (const q of qs) {
+    const n = partNeed[q];
+    const next = new Map<string, Assign>();
+    for (const [key, cur] of dp) {
+      const [nbU, thU] = key.split('|').map(Number);
+      for (let a = 0; a <= Math.min(n, capOf('NB', q)); a++) {
+        for (let b = 0; b <= Math.min(n - a, capOf('TH', q)); b++) {
+          const c = n - a - b;
+          if (c > capOf('VD', q) + capOf('VDC', q)) continue;
+          const ideal = idealGroup[q];
+          const pref = cur.pref + Math.abs(a - ideal[0] * n) + Math.abs(b - ideal[1] * n) + Math.abs(c - ideal[2] * n);
+          const nk = `${nbU + a * perQ[q]}|${thU + b * perQ[q]}`;
+          const exist = next.get(nk);
+          if (!exist || pref < exist.pref) next.set(nk, { pref, picks: { ...cur.picks, [q]: [a, b, c] } });
+        }
+      }
+    }
+    dp = next;
+    if (!dp.size) return null;
+  }
+  let best: { err: number; pref: number; picks: Record<string, [number, number, number]> } | null = null;
+  for (const [key, cur] of dp) {
+    const [nbU, thU] = key.split('|').map(Number);
+    const err = (nbU - targetNB) ** 2 + (thU - targetTH) ** 2 + (totalU - nbU - thU - totalU * 0.3) ** 2;
+    if (!best || err < best.err || (err === best.err && cur.pref < best.pref)) best = { err, pref: cur.pref, picks: cur.picks };
+  }
+  if (!best) return null;
+  const idealVDShare: Record<QType, number> = { single: 1, tf: 0.5, short: 1, essay: 0.5 };
+  type Split = { pref: number; picks: Record<string, number> };
+  let dp2 = new Map<number, Split>();
+  dp2.set(0, { pref: 0, picks: {} });
+  for (const q of qs) {
+    const c = best.picks[q][2];
+    const next = new Map<number, Split>();
+    for (const [vdU, cur] of dp2) {
+      for (let d = 0; d <= c; d++) {
+        if (d > capOf('VD', q) || c - d > capOf('VDC', q)) continue;
+        const pref = cur.pref + Math.abs(d - idealVDShare[q] * c);
+        const nk = vdU + d * perQ[q];
+        const exist = next.get(nk);
+        if (!exist || pref < exist.pref) next.set(nk, { pref, picks: { ...cur.picks, [q]: d } });
+      }
+    }
+    dp2 = next;
+    if (!dp2.size) return null;
+  }
+  const groupU = qs.reduce((s, q) => s + best!.picks[q][2] * perQ[q], 0);
+  let bestSplit: { err: number; pref: number; picks: Record<string, number> } | null = null;
+  for (const [vdU, cur] of dp2) {
+    const err = (vdU - targetVD) ** 2 + (groupU - vdU - targetVDC) ** 2;
+    if (!bestSplit || err < bestSplit.err || (err === bestSplit.err && cur.pref < bestSplit.pref)) bestSplit = { err, pref: cur.pref, picks: cur.picks };
+  }
+  if (!bestSplit) return null;
+  for (const q of qs) {
+    const [a, b, c] = best.picks[q];
+    const d = bestSplit.picks[q];
+    out.NB[q] = a; out.TH[q] = b; out.VD[q] = d; out.VDC[q] = c - d;
+  }
+  return out;
+}
+
+function solveCellsForLevels(levelNeed: Record<Level, number>, partNeed: Record<QType, number>, partPoints: Record<QType, number>, capacity: Record<Level, Record<QType, number>>): Record<Level, Record<QType, number>> | null {
+  const start = buildCellCounts(levelNeed, partNeed, capacity);
+  if (!start) return null;
+  const cells = {} as Record<Level, Record<QType, number>>;
+  for (const l of LEVELS) { cells[l] = {} as Record<QType, number>; for (const q of QTYPES) cells[l][q] = start[l][q]; }
+  const perQ = {} as Record<QType, number>;
+  for (const q of QTYPES) perQ[q] = partNeed[q] > 0 ? partPoints[q] / partNeed[q] : 0;
+  const totalPts = QTYPES.reduce((s, q) => s + (partNeed[q] > 0 ? partPoints[q] : 0), 0);
+  const ideal: Record<Level, Record<QType, number>> = {
+    NB: { single: 0.75, tf: 0, short: 0.5, essay: 0.25 },
+    TH: { single: 0.25, tf: 0.5, short: 0.25, essay: 0.25 },
+    VD: { single: 0, tf: 0.25, short: 0.25, essay: 0.25 },
+    VDC: { single: 0, tf: 0.25, short: 0, essay: 0.25 },
+  };
+  const score = () => {
+    const pts = (ls: Level[]) => QTYPES.reduce((s, q) => s + ls.reduce((a, l) => a + cells[l][q], 0) * perQ[q], 0);
+    const err = (pts(['NB']) - totalPts * 0.4) ** 2 + (pts(['TH']) - totalPts * 0.3) ** 2 + (pts(['VD', 'VDC']) - totalPts * 0.3) ** 2 + 0.25 * ((pts(['VD']) - totalPts * 0.175) ** 2 + (pts(['VDC']) - totalPts * 0.125) ** 2);
+    let pref = 0;
+    for (const l of LEVELS) for (const q of QTYPES) pref += Math.abs(cells[l][q] - ideal[l][q] * partNeed[q]);
+    return err * 1000 + pref;
+  };
+  let cur = score();
+  let seed = 1234567;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  for (let iter = 0; iter < 40000; iter++) {
+    const a = LEVELS[Math.floor(rnd() * 4)];
+    const b = LEVELS[Math.floor(rnd() * 4)];
+    const q = QTYPES[Math.floor(rnd() * 4)];
+    const r = QTYPES[Math.floor(rnd() * 4)];
+    if (a === b || q === r) continue;
+    if (cells[a][q] <= 0 || cells[b][r] <= 0) continue;
+    if (cells[a][r] >= capacity[a][r] || cells[b][q] >= capacity[b][q]) continue;
+    cells[a][q]--; cells[b][r]--; cells[a][r]++; cells[b][q]++;
+    const ns = score();
+    const temp = iter < 20000 ? 0.02 : 0;
+    if (ns <= cur || rnd() < temp) { cur = ns; } else { cells[a][q]++; cells[b][r]++; cells[a][r]--; cells[b][q]--; }
+  }
+  return cells;
+}
+
+function autoLevelNeed(partNeed: Record<QType, number>, partPoints: Record<QType, number>): Record<Level, number> {
+  const cells = solveTargetCells(partNeed, partPoints);
+  if (cells) {
+    const out = {} as Record<Level, number>;
+    for (const l of LEVELS) out[l] = QTYPES.reduce((s, q) => s + cells[l][q], 0);
+    return out;
+  }
   const total = QTYPES.reduce((s, q) => s + Math.max(0, partNeed[q]), 0);
   const [nb, th, vd, vdc] = distributeByWeights(total, [40, 30, 18, 12]);
   return { NB: nb, TH: th, VD: vd, VDC: vdc };
@@ -751,6 +885,8 @@ export default function App() {
   const [scopeLessons, setScopeLessons] = useState<{ name: string; base: string; count: number }[]>([]);
   const [numCodes, setNumCodes] = useState(4);
   const [levelNeed, setLevelNeed] = useState<Record<Level, number>>({ NB: 12, TH: 7, VD: 3, VDC: 2 });
+  const [manualLevels, setManualLevels] = useState(false);
+  const [semester, setSemester] = useState<'all' | 'hk1' | 'hk2'>('all');
   const [partNeed, setPartNeed] = useState<Record<QType, number>>({ single: 12, tf: 4, short: 4, essay: 4 });
   const [partPoints, setPartPoints] = useState<Record<QType, number>>({ single: 3, tf: 2, short: 2, essay: 3 });
   const [lessonPeriods, setLessonPeriods] = useState<Record<string, number>>({});
@@ -1677,6 +1813,17 @@ function fmtPts(n: number, en: boolean): string {
   return en ? String(v) : String(v).replace('.', ',');
 }
 
+function semesterOfLesson(name: string, grade: number): 'hk1' | 'hk2' | 'all' {
+  const ch = baseChapter(name) || name;
+  if (/Chuyên đề/.test(ch)) return 'hk2';
+  const m = ch.match(/Chương\s+([IVX]+)/);
+  if (!m) return 'all';
+  const roman: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
+  const v = roman[m[1]] ?? 0;
+  const hk1Max = grade === 12 ? 3 : 4;
+  return v <= hk1Max ? 'hk1' : 'hk2';
+}
+
 function baseChapter(chapter: string): string {
     return chapter.split(' — ')[0].trim();
   }
@@ -1802,7 +1949,7 @@ function baseChapter(chapter: string): string {
       ? [...new Set(selectedLessons.map((l) => lessonTitle(l)).filter(Boolean))]
       : scopeMode === 'chapter'
         ? [...new Set(scopeLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).map((l) => lessonTitle(l.name)).filter(Boolean))]
-        : [];
+        : semester === 'all' ? [] : [...new Set(scopeLessons.filter((l) => semesterOfLesson(l.name, mGrade) === semester || semesterOfLesson(l.name, mGrade) === 'all').map((l) => lessonTitle(l.name)).filter(Boolean))];
     const cellNeed = (l: Level) => Math.max(300, levelNeed[l] * numCodes * 2);
     if (examLang === 'en') {
       const cells = await Promise.all(LEVELS.flatMap((l) => QTYPES.map(async (qt) => {
@@ -1897,8 +2044,7 @@ function baseChapter(chapter: string): string {
           capacity[l] = {} as Record<QType, number>;
           for (const q of QTYPES) capacity[l][q] = buckets[l][q].length;
         }
-        const std = standardCells(levelNeed, partNeed, partPoints);
-        const cells = std && LEVELS.every((l) => QTYPES.every((q) => capacity[l][q] >= std[l][q])) ? std : buildCellCounts(levelNeed, partNeed, capacity);
+        const cells = manualLevels ? solveCellsForLevels(levelNeed, partNeed, partPoints, capacity) : (solveTargetCells(partNeed, partPoints, capacity) ?? buildCellCounts(levelNeed, partNeed, capacity));
         if (!cells) {
           const shortages: string[] = [];
           for (const l of LEVELS) {
@@ -2305,9 +2451,9 @@ function baseChapter(chapter: string): string {
   function matrixExportData() {
     const cap = {} as Record<Level, Record<QType, number>>;
     for (const l of LEVELS) { cap[l] = {} as Record<QType, number>; for (const q of QTYPES) cap[l][q] = 999; }
-    const cells = standardCells(levelNeed, partNeed, partPoints) ?? buildCellCounts(levelNeed, partNeed, cap);
+    const cells = manualLevels ? solveCellsForLevels(levelNeed, partNeed, partPoints, cap) : (solveTargetCells(partNeed, partPoints, cap) ?? buildCellCounts(levelNeed, partNeed, cap));
     const groups: { key: string; label: string; levels: Level[] }[] = [{ key: 'B', label: en ? 'Knowing' : 'Biết', levels: ['NB'] }, { key: 'H', label: en ? 'Understanding' : 'Hiểu', levels: ['TH'] }, { key: 'VD', label: en ? 'Applying' : 'VD', levels: ['VD', 'VDC'] }];
-    const lessonsAll = scopeLessons.filter((l) => scopeMode === 'all' || (scopeMode === 'chapter' ? (selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)) : selectedLessons.includes(l.name)));
+    const lessonsAll = scopeLessons.filter((l) => scopeMode === 'all' ? (semester === 'all' || semesterOfLesson(l.name, mGrade) === semester || semesterOfLesson(l.name, mGrade) === 'all') : (scopeMode === 'chapter' ? (selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)) : selectedLessons.includes(l.name)));
     const lessons = lessonsAll.length ? lessonsAll : [{ name: lessonTitle(mLesson) || `Toàn khối ${mGrade}`, count: 0 }];
     const dist: Record<string, number>[] = lessons.map(() => ({}));
     if (cells) { const weights = lessons.map((l) => lessonPeriods[lessonTitle(l.name) || l.name] ?? 1); for (const q of QTYPES) { for (const g of groups) { const total = g.levels.reduce((a, l) => a + cells[l][q], 0); const alloc = distributeByWeights(total, weights); alloc.forEach((v, idx) => { if (v > 0) dist[idx][`${q}|${g.key}`] = v; }); } } }
@@ -3099,8 +3245,15 @@ function baseChapter(chapter: string): string {
                 <button type="button" className={scopeMode === 'chapter' ? 'active' : ''} onClick={() => setScopeMode('chapter')}>Theo chương</button>
                 <button type="button" className={scopeMode === 'all' ? 'active' : ''} onClick={() => setScopeMode('all')}>Toàn khối</button>
               </div>
+              <div className="scope-modes" role="tablist" aria-label="Học kì">
+                <button type="button" className={semester === 'all' ? 'active' : ''} onClick={() => setSemester('all')}>Cả năm</button>
+                <button type="button" className={semester === 'hk1' ? 'active' : ''} onClick={() => { setSemester('hk1'); setSelectedLessons((prev) => prev.filter((l) => semesterOfLesson(l, mGrade) === 'hk1' || semesterOfLesson(l, mGrade) === 'all')); setSelectedChapters((prev) => prev.filter((c) => semesterOfLesson(c, mGrade) === 'hk1' || semesterOfLesson(c, mGrade) === 'all')); }}>Học kì I</button>
+                <button type="button" className={semester === 'hk2' ? 'active' : ''} onClick={() => { setSemester('hk2'); setSelectedLessons((prev) => prev.filter((l) => semesterOfLesson(l, mGrade) === 'hk2' || semesterOfLesson(l, mGrade) === 'all')); setSelectedChapters((prev) => prev.filter((c) => semesterOfLesson(c, mGrade) === 'hk2' || semesterOfLesson(c, mGrade) === 'all')); }}>Học kì II</button>
+              </div>
               {(() => {
-                const displayLessons = scopeLessons.length ? scopeLessons : (ENGLISH_LESSONS[mGrade] ?? []).map((name) => ({ name: `Toán ${mGrade} KNTT — ${name}`, base: `Toán ${mGrade} KNTT`, count: 0 }));
+                const allDisplayLessons = scopeLessons.length ? scopeLessons : (ENGLISH_LESSONS[mGrade] ?? []).map((name) => ({ name: `Toán ${mGrade} KNTT — ${name}`, base: `Toán ${mGrade} KNTT`, count: 0 }));
+                const displayLessons = semester === 'all' ? allDisplayLessons : allDisplayLessons.filter((l) => semesterOfLesson(l.name, mGrade) === semester || semesterOfLesson(l.name, mGrade) === 'all');
+                const displayChapters = semester === 'all' ? scopeChapters : scopeChapters.filter((c) => semesterOfLesson(c.name, mGrade) === semester || semesterOfLesson(c.name, mGrade) === 'all');
                 const q = lessonSearch.trim().toLowerCase();
                 const shownLessons = q ? displayLessons.filter((l) => l.name.toLowerCase().includes(q)) : displayLessons;
                 const selectedCount = scopeMode === 'lesson' ? displayLessons.filter((l) => selectedLessons.includes(l.name)).reduce((a, l) => a + l.count, 0) : scopeMode === 'chapter' ? displayLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).reduce((a, l) => a + l.count, 0) : displayLessons.reduce((a, l) => a + l.count, 0);
@@ -3121,31 +3274,31 @@ function baseChapter(chapter: string): string {
                   </>)}
                   {scopeMode === 'chapter' && (<>
                     <div className="scope-tools">
-                      <button type="button" onClick={() => { setSelectedChapters(scopeChapters.map((c) => c.name)); setExcludedLessons([]); }}>Chọn tất cả chương và bài</button>
+                      <button type="button" onClick={() => { setSelectedChapters(displayChapters.map((c) => c.name)); setExcludedLessons([]); }}>Chọn tất cả chương và bài</button>
                       <button type="button" onClick={() => { setSelectedChapters([]); setExcludedLessons([]); }}>Bỏ chọn</button>
                     </div>
                     {scopeChapters.length === 0 && <span className="muted">Đang tải danh sách chương…</span>}
                     <div className="chapter-grid">
-                      {scopeChapters.map((c) => { const chapterLessons = displayLessons.filter((l) => baseChapter(l.name) === c.name); const chapterOn = selectedChapters.includes(c.name); return (<div key={c.name} className="scope-chapter"><label className={`lesson-chip ${chapterOn ? 'on' : ''}`}><input type="checkbox" checked={chapterOn} onChange={(e) => setSelectedChapters(e.target.checked ? [...selectedChapters, c.name] : selectedChapters.filter((x) => x !== c.name))} /><span><strong>{c.name}</strong></span><small>{c.count.toLocaleString('vi-VN')} câu</small></label>{chapterOn && <div className="scope-lessons">{chapterLessons.map((l) => <label key={l.name}><input type="checkbox" checked={!excludedLessons.includes(l.name)} onChange={(e) => setExcludedLessons(e.target.checked ? excludedLessons.filter((x) => x !== l.name) : [...excludedLessons, l.name])} /> {lessonTitle(l.name) || l.name} ({l.count} câu)</label>)}</div>}</div>); })}
+                      {displayChapters.map((c) => { const chapterLessons = displayLessons.filter((l) => baseChapter(l.name) === c.name); const chapterOn = selectedChapters.includes(c.name); return (<div key={c.name} className="scope-chapter"><label className={`lesson-chip ${chapterOn ? 'on' : ''}`}><input type="checkbox" checked={chapterOn} onChange={(e) => setSelectedChapters(e.target.checked ? [...selectedChapters, c.name] : selectedChapters.filter((x) => x !== c.name))} /><span><strong>{c.name}</strong></span><small>{c.count.toLocaleString('vi-VN')} câu</small></label>{chapterOn && <div className="scope-lessons">{chapterLessons.map((l) => <label key={l.name}><input type="checkbox" checked={!excludedLessons.includes(l.name)} onChange={(e) => setExcludedLessons(e.target.checked ? excludedLessons.filter((x) => x !== l.name) : [...excludedLessons, l.name])} /> {lessonTitle(l.name) || l.name} ({l.count} câu)</label>)}</div>}</div>); })}
                     </div>
                   </>)}
-                  {scopeMode === 'all' && <p className="muted">Đề lấy câu từ toàn bộ {gradeLabel(mGrade)} ({displayLessons.length} bài).</p>}
+                  {scopeMode === 'all' && <p className="muted">Đề lấy câu từ {semester === 'hk1' ? 'Học kì I' : semester === 'hk2' ? 'Học kì II' : 'toàn bộ'} {gradeLabel(mGrade)} ({displayLessons.length} bài).</p>}
                 </>);
               })()}
             </section>
             <label>Số mã đề<input type="number" min={1} max={50} value={numCodes} onChange={(e) => setNumCodes(Math.max(1, Math.min(50, Number(e.target.value))))} /></label>
           </div>
           <h3>Số câu theo mức</h3>
-          <div className="filters">{LEVELS.map((l) => <label key={l}>{l}<input type="number" min={0} value={levelNeed[l]} onChange={(e) => setLevelNeed({ ...levelNeed, [l]: Math.max(0, Number(e.target.value)) })} /></label>)}</div>
+          <div className="filters">{LEVELS.map((l) => <label key={l}>{l}<input type="number" min={0} value={levelNeed[l]} onChange={(e) => { setManualLevels(true); setLevelNeed({ ...levelNeed, [l]: Math.max(0, Number(e.target.value)) }); }} /></label>)}</div>
           <h3>Số câu theo phần</h3>
-          <div className="filters">{QTYPES.map((q) => <label key={q}>{partLabelOf(q)}<input type="number" min={0} value={partNeed[q]} onChange={(e) => { const next = { ...partNeed, [q]: Math.max(0, Number(e.target.value)) }; setPartNeed(next); setLevelNeed(autoLevelNeed(next)); }} /></label>)}</div>
+          <div className="filters">{QTYPES.map((q) => <label key={q}>{partLabelOf(q)}<input type="number" min={0} value={partNeed[q]} onChange={(e) => { const next = { ...partNeed, [q]: Math.max(0, Number(e.target.value)) }; setPartNeed(next); setManualLevels(false); setLevelNeed(autoLevelNeed(next, partPoints)); }} /></label>)}</div>
           <h3>Điểm theo phần</h3>
-          <div className="filters">{QTYPES.map((q) => <label key={q}>{partLabelOf(q)}<input type="number" min={0} step="0.25" value={partPoints[q]} onChange={(e) => setPartPoints({ ...partPoints, [q]: Math.max(0, Number(e.target.value)) })} /><span className="muted">{partNeed[q] > 0 ? `${fmtPts(partPoints[q] / partNeed[q], en)} ${en ? 'pts/question' : 'đ/câu'}` : '—'}</span></label>)}</div>
+          <div className="filters">{QTYPES.map((q) => <label key={q}>{partLabelOf(q)}<input type="number" min={0} step="0.25" value={partPoints[q]} onChange={(e) => { const next = { ...partPoints, [q]: Math.max(0, Number(e.target.value)) }; setPartPoints(next); setManualLevels(false); setLevelNeed(autoLevelNeed(partNeed, next)); }} /><span className="muted">{partNeed[q] > 0 ? `${fmtPts(partPoints[q] / partNeed[q], en)} ${en ? 'pts/question' : 'đ/câu'}` : '—'}</span></label>)}</div>
           <p className="muted">Tổng điểm đề: {fmtPoints(QTYPES.reduce((s, q) => s + (partNeed[q] > 0 ? partPoints[q] : 0), 0))} điểm. Điểm mỗi câu bằng điểm của phần chia cho số câu của phần đó. Tổng theo mức phải bằng tổng theo phần; thiếu câu sẽ báo rõ.</p>
           {(() => {
             const cap = {} as Record<Level, Record<QType, number>>;
             for (const l of LEVELS) { cap[l] = {} as Record<QType, number>; for (const q of QTYPES) cap[l][q] = 999; }
-            const cells = standardCells(levelNeed, partNeed, partPoints) ?? buildCellCounts(levelNeed, partNeed, cap);
+            const cells = manualLevels ? solveCellsForLevels(levelNeed, partNeed, partPoints, cap) : (solveTargetCells(partNeed, partPoints, cap) ?? buildCellCounts(levelNeed, partNeed, cap));
             const totalPts = QTYPES.reduce((a, q) => a + (partNeed[q] > 0 ? partPoints[q] : 0), 0);
             const totalQ = QTYPES.reduce((a, q) => a + partNeed[q], 0);
             const ptsByLevel = (levels: Level[]) => (cells ? QTYPES.reduce((a, q) => a + (partNeed[q] > 0 ? levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0) : 0);
@@ -3165,7 +3318,7 @@ function baseChapter(chapter: string): string {
             ];
             const compCounts = distributeByWeights(totalQ, compRows.map((r) => r.pts));
             const tnkqPts = (partNeed.single > 0 ? partPoints.single : 0) + (partNeed.tf > 0 ? partPoints.tf : 0) + (partNeed.short > 0 ? partPoints.short : 0);
-            const scopeListRaw = scopeLessons.filter((l) => scopeMode === 'all' || (scopeMode === 'chapter' ? (selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)) : selectedLessons.includes(l.name)));
+            const scopeListRaw = scopeLessons.filter((l) => scopeMode === 'all' ? (semester === 'all' || semesterOfLesson(l.name, mGrade) === semester || semesterOfLesson(l.name, mGrade) === 'all') : (scopeMode === 'chapter' ? (selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)) : selectedLessons.includes(l.name)));
             const scopeList = scopeListRaw.length ? scopeListRaw : ENGLISH_LESSONS[mGrade].map((name) => ({ name, base: '', count: 0 }));
             const totalPeriods = scopeList.reduce((a, l) => a + (lessonPeriods[lessonTitle(l.name) || l.name] ?? 1), 0);
             return (
@@ -3214,12 +3367,12 @@ function baseChapter(chapter: string): string {
           })()}
           <button className="primary" onClick={() => void generateExam()}>Sinh mã đề</button>
           {examLang === 'en' && <p className="muted">Đề tiếng Anh lấy từ kho Toán tiếng Anh theo đúng ma trận mức × phần; thầy in hoặc xuất file trực tiếp ở mục In đề.</p>}
-          {(() => { const cap = {} as Record<Level, Record<QType, number>>; for (const l of LEVELS) { cap[l] = {} as Record<QType, number>; for (const q of QTYPES) cap[l][q] = 999; } const cells = standardCells(levelNeed, partNeed, partPoints) ?? buildCellCounts(levelNeed, partNeed, cap);
+          {(() => { const cap = {} as Record<Level, Record<QType, number>>; for (const l of LEVELS) { cap[l] = {} as Record<QType, number>; for (const q of QTYPES) cap[l][q] = 999; } const cells = manualLevels ? solveCellsForLevels(levelNeed, partNeed, partPoints, cap) : (solveTargetCells(partNeed, partPoints, cap) ?? buildCellCounts(levelNeed, partNeed, cap));
             const groups: { key: string; label: string; levels: Level[] }[] = [{ key: 'B', label: en ? 'Knowing' : 'Biết', levels: ['NB'] }, { key: 'H', label: en ? 'Understanding' : 'Hiểu', levels: ['TH'] }, { key: 'VD', label: en ? 'Applying' : 'VD', levels: ['VD', 'VDC'] }];
             const partGroup: Record<QType, string> = en ? { single: 'Multiple choice', tf: 'True/False', short: 'Short answer', essay: 'Free response' } : { single: 'TNKQ nhiều lựa chọn', tf: 'TNKQ đúng - sai', short: 'TNKQ trả lời ngắn', essay: 'Tự luận' };
             const codeOf: Record<QType, string> = en ? { single: 'MC', tf: 'TF', short: 'SA', essay: 'FR' } : { single: 'TNNLC', tf: 'TNĐS', short: 'TLN', essay: 'TL' };
             const yeuCau: Record<string, string> = en ? { B: 'Knowing: recognize the basic concepts, definitions and properties of the content.', H: 'Understanding: understand and directly apply knowledge and properties to familiar problems.', VD: 'Applying: apply knowledge to solve problems, including real-life problems.' } : { B: 'Nhận biết: nhận biết được các khái niệm, định nghĩa, tính chất cơ bản của nội dung.', H: 'Thông hiểu: hiểu và áp dụng trực tiếp kiến thức, tính chất vào bài toán quen thuộc.', VD: 'Vận dụng: vận dụng kiến thức để giải quyết bài toán, kể cả bài toán thực tiễn.' };
-            const lessonsAll = scopeLessons.filter((l) => scopeMode === 'all' || (scopeMode === 'chapter' ? (selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)) : selectedLessons.includes(l.name)));
+            const lessonsAll = scopeLessons.filter((l) => scopeMode === 'all' ? (semester === 'all' || semesterOfLesson(l.name, mGrade) === semester || semesterOfLesson(l.name, mGrade) === 'all') : (scopeMode === 'chapter' ? (selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)) : selectedLessons.includes(l.name)));
             const lessons = lessonsAll.length ? lessonsAll : [{ name: lessonTitle(mLesson) || `Toàn khối ${mGrade}`, count: 0 }];
             const dist: Record<string, number>[] = lessons.map(() => ({}));
             if (cells) { const weights = lessons.map((l) => lessonPeriods[lessonTitle(l.name) || l.name] ?? 1); for (const q of QTYPES) { for (const g of groups) { const total = g.levels.reduce((a, l) => a + cells[l][q], 0); const alloc = distributeByWeights(total, weights); alloc.forEach((v, idx) => { if (v > 0) dist[idx][`${q}|${g.key}`] = v; }); } } }
