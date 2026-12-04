@@ -628,6 +628,12 @@ function distributeByWeights(total: number, weights: number[]): number[] {
   return out;
 }
 
+function autoLevelNeed(partNeed: Record<QType, number>): Record<Level, number> {
+  const total = QTYPES.reduce((s, q) => s + Math.max(0, partNeed[q]), 0);
+  const [nb, th, vd, vdc] = distributeByWeights(total, [40, 30, 18, 12]);
+  return { NB: nb, TH: th, VD: vd, VDC: vdc };
+}
+
 function standardCells(levelNeed: Record<Level, number>, partNeed: Record<QType, number>, partPoints: Record<QType, number>): Record<Level, Record<QType, number>> | null {
   if (partNeed.single !== 12 || partNeed.tf !== 4 || partNeed.short !== 4 || partNeed.essay !== 4) return null;
   if (partPoints.single !== 3 || partPoints.tf !== 2 || partPoints.short !== 2 || partPoints.essay !== 3) return null;
@@ -3132,7 +3138,7 @@ function baseChapter(chapter: string): string {
           <h3>Số câu theo mức</h3>
           <div className="filters">{LEVELS.map((l) => <label key={l}>{l}<input type="number" min={0} value={levelNeed[l]} onChange={(e) => setLevelNeed({ ...levelNeed, [l]: Math.max(0, Number(e.target.value)) })} /></label>)}</div>
           <h3>Số câu theo phần</h3>
-          <div className="filters">{QTYPES.map((q) => <label key={q}>{partLabelOf(q)}<input type="number" min={0} value={partNeed[q]} onChange={(e) => setPartNeed({ ...partNeed, [q]: Math.max(0, Number(e.target.value)) })} /></label>)}</div>
+          <div className="filters">{QTYPES.map((q) => <label key={q}>{partLabelOf(q)}<input type="number" min={0} value={partNeed[q]} onChange={(e) => { const next = { ...partNeed, [q]: Math.max(0, Number(e.target.value)) }; setPartNeed(next); setLevelNeed(autoLevelNeed(next)); }} /></label>)}</div>
           <h3>Điểm theo phần</h3>
           <div className="filters">{QTYPES.map((q) => <label key={q}>{partLabelOf(q)}<input type="number" min={0} step="0.25" value={partPoints[q]} onChange={(e) => setPartPoints({ ...partPoints, [q]: Math.max(0, Number(e.target.value)) })} /><span className="muted">{partNeed[q] > 0 ? `${fmtPts(partPoints[q] / partNeed[q], en)} ${en ? 'pts/question' : 'đ/câu'}` : '—'}</span></label>)}</div>
           <p className="muted">Tổng điểm đề: {fmtPoints(QTYPES.reduce((s, q) => s + (partNeed[q] > 0 ? partPoints[q] : 0), 0))} điểm. Điểm mỗi câu bằng điểm của phần chia cho số câu của phần đó. Tổng theo mức phải bằng tổng theo phần; thiếu câu sẽ báo rõ.</p>
