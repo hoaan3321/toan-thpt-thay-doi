@@ -746,7 +746,13 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .ocean-qbox { margin-top: 12px; background: #fff; border-radius: 14px; padding: 12px; }
 .tug2-flag { position: absolute; top: 12px; font-size: 28px; z-index: 2; } .tug2-flag.blue-flag { left: 12px; filter: hue-rotate(190deg); } .tug2-flag.red-flag { right: 12px; }
 .tug2-river { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font-size: 24px; opacity: .85; }
-.tug-art { width: 100%; height: 100%; display: block; }
+.tug-art, .game-art { width: 100%; height: 100%; display: block; }
+.art-bob { animation: artBob 1.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.art-spin-slow { animation: artSpin 7s linear infinite; transform-box: fill-box; transform-origin: center; }
+.art-confetti { animation: artConfetti 1.8s ease-in-out infinite; }
+@keyframes artBob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes artSpin { to { transform: rotate(360deg); } }
+@keyframes artConfetti { 0%,100% { transform: translateY(0); opacity: .85; } 50% { transform: translateY(8px); opacity: 1; } }
 .tool-scene .tug-art { min-height: 92px; }
 .stage-scene .tug-art { min-height: 180px; }
 .tug2-center .tug-art { position: absolute; inset: 0; opacity: .96; }
