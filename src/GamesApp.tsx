@@ -50,7 +50,7 @@ const [gameModeId, setGameModeId] = useState<string>('tug');
   const [noise, setNoise] = useState(0); const [timerStyle, setTimerStyle] = useState('⏰');
   const [customHtml, setCustomHtml] = useState(''); const [customRun, setCustomRun] = useState(false);
   const [wordFound, setWordFound] = useState<number[]>([]);
-  const [tugScore, setTugScore] = useState<[number, number]>([0, 0]); const [tugStarted, setTugStarted] = useState(false); const [tugArrow, setTugArrow] = useState(-1); const [tugWin, setTugWin] = useState(3); const [tugTime, setTugTime] = useState(120); const [teamNames, setTeamNames] = useState<[string, string]>(['Đội Xanh', 'Đội Đỏ']);
+  const [tugScore, setTugScore] = useState<[number, number]>([0, 0]); const [tugStarted, setTugStarted] = useState(false); const [tugArrow, setTugArrow] = useState(-1); const [tugWin, setTugWin] = useState(5); const [tugTime, setTugTime] = useState(120); const [teamNames, setTeamNames] = useState<[string, string]>(['Đội Xanh', 'Đội Đỏ']);
   const [bag, setBag] = useState(6); const [starScore, setStarScore] = useState<[number, number]>([0, 0]); const [starLock, setStarLock] = useState<[boolean, boolean]>([false, false]);
   const [puzzleOpen, setPuzzleOpen] = useState<boolean[]>([]); const [puzzleTile, setPuzzleTile] = useState(-1);
   const [trainPlaced, setTrainPlaced] = useState<number[]>([]); const [trainMsg, setTrainMsg] = useState('');
@@ -74,6 +74,26 @@ const [gameModeId, setGameModeId] = useState<string>('tug');
   const [gameCorrect, setGameCorrect] = useState(0);
   const [soundOn, setSoundOn] = useState(true);
   const [gameBest, setGameBest] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('game-best') || '{}'); } catch { return {}; } });
+  const [catalogSearch, setCatalogSearch] = useState(''); const [catalogCat, setCatalogCat] = useState<'all' | 'quiz' | 'call' | 'tool'>('all'); const [catalogSort, setCatalogSort] = useState<'popular' | 'name' | 'new'>('popular');
+  type GameQ = { content: string; options: string[]; correctIndex: number; explanation: string; meta: string };
+  const [customSets, setCustomSets] = useState<{ id: string; name: string; questions: GameQ[] }[]>(() => { try { return JSON.parse(localStorage.getItem('game-question-sets') || '[]'); } catch { return []; } });
+  const [selectedSetId, setSelectedSetId] = useState('bank'); const [setName, setSetName] = useState(''); const [manualQ, setManualQ] = useState({ content: '', a: '', b: '', c: '', d: '', correct: 'A', explanation: '' }); const [importText, setImportText] = useState('');
+  const [rosters, setRosters] = useState<{ id: string; name: string; students: string[] }[]>(() => { try { return JSON.parse(localStorage.getItem('game-rosters') || '[]'); } catch { return []; } });
+  const [selectedRosterId, setSelectedRosterId] = useState(''); const [className, setClassName] = useState(''); const [usedNames, setUsedNames] = useState<string[]>([]); const [eliminateWinners, setEliminateWinners] = useState(false);
+  const [tugMode, setTugMode] = useState<'separate' | 'common'>('separate'); const [tugFreezeSec, setTugFreezeSec] = useState(3); const [tugQuestionSec, setTugQuestionSec] = useState(20); const [tugQuestionLeft, setTugQuestionLeft] = useState(20);
+  const activeCustomSet = customSets.find((s) => s.id === selectedSetId);
+  const rosterStudents = (rosters.find((r) => r.id === selectedRosterId)?.students ?? nameList.split(/[\n,;\t]+/).map((x) => x.trim()).filter(Boolean));
+  function parseImportedQuestions(text: string): GameQ[] {
+    return text.split(/\n+/).map((line) => line.trim()).filter(Boolean).map((line) => {
+      const parts = line.split(/\s*(?:\||\t|;)\s*/).map((x) => x.trim()).filter(Boolean);
+      if (parts.length < 3) return null;
+      const content = parts[0]; const options = parts.slice(1, 5); const ansRaw = parts[5] ?? options[0]; const explanation = parts[6] ?? `Đáp án đúng: ${ansRaw}`;
+      const letter = ansRaw.match(/^[A-D]/i)?.[0]?.toUpperCase(); const correctIndex = letter ? 'ABCD'.indexOf(letter) : Math.max(0, options.findIndex((o) => o.toLowerCase() === ansRaw.toLowerCase()));
+      return { content, options, correctIndex: Math.min(Math.max(correctIndex, 0), options.length - 1), explanation, meta: 'Bộ câu hỏi tự tạo' } as GameQ;
+    }).filter((x): x is GameQ => !!x && x.options.length >= 2);
+  }
+  function saveCustomSets(next: { id: string; name: string; questions: GameQ[] }[]) { setCustomSets(next); localStorage.setItem('game-question-sets', JSON.stringify(next)); }
+  function saveRosters(next: { id: string; name: string; students: string[] }[]) { setRosters(next); localStorage.setItem('game-rosters', JSON.stringify(next)); }
 function playSound(kind: 'correct' | 'wrong' | 'win' | 'click') {
     if (!soundOn) return;
     try {
@@ -88,6 +108,10 @@ function playSound(kind: 'correct' | 'wrong' | 'win' | 'click') {
     const mode = GAME_MODES.find((m) => m.id === modeId) ?? GAME_MODES[0];
     setGameModeId(modeId); setLoading(true); setError(''); setGameDone(false); setGamePicked(null); setGameIdx(0); setGameScore(0); setGameStreak(0); setGameCorrect(0); setGameLives('lives' in mode ? mode.lives : 99); setGameTimeLeft(mode.seconds); setTugA(0); setTugB(0); setTugPull(0); setFreezeA(0); setFreezeB(0); setVsPush(0); setVsLock([false, false]); setVsScore([0, 0]); setMineRow(0); setMineHit([]); setZombiePos(0); setTurnPos([0, 0, 0, 0]); setTurnPlayer(0); setDice(0); setMatchSel(-1); setMatchDone([]); setMatchOrder([0, 1, 2, 3].sort(() => Math.random() - 0.5)); setFlashFlipped(false); setFlashKnown(0); setTiltSel(0); setPacedReveal(false); setTugTime(120); setTugScore([0, 0]); setTugStarted(false); setTugArrow(-1); setBag(6); setStarScore([0, 0]); setStarLock([false, false]); setPuzzleOpen([]); setPuzzleTile(-1); setTrainPlaced([]); setTrainMsg(''); setTurnPhase('roll'); setFlyPicked([]); setTiltRight(0); setTiltWrong(0); setTiltFb(''); setMineBoom(-1); setMineSoldier(-1); setPuzzleWrong(-1); setMatchChecked(false); setHeroHp(100); setCrossRow(-1); setCrossDone([]); setHeroPos([0, 4]); setHeroLetters(0); setHeroFight(-1);
     try {
+      if (activeCustomSet?.questions.length) {
+        const qs = [...activeCustomSet.questions].sort(() => Math.random() - 0.5).slice(0, modeId === 'tug' ? Math.min(12, activeCustomSet.questions.length) : Math.min(6, activeCustomSet.questions.length));
+        setGameQs(qs); setTugQuestionLeft(tugQuestionSec); playSound('click'); return;
+      }
       if (gameLang === 'en' && !hasEnglish) { setError('Toán tiếng Anh cần quyền truy cập hoặc đang dùng thử.'); return; }
       const table = gameLang === 'en' ? 'english_questions' : 'questions';
       const p = eqParams({ grade: gameGrade, qtype: 'single', level: gameLevel || undefined, ...(gameLang === 'en' ? { lesson_vi: gameLesson || undefined } : { lesson: gameLesson || undefined }) });
@@ -112,7 +136,7 @@ function finishGame(score: number, correct: number) {
   function answerTug(team: 0 | 1, i: number) {
     if (gameDone) return;
     const half = Math.ceil(gameQs.length / 2);
-    const q = team === 0 ? gameQs[tugA] : gameQs[half + tugB];
+    const q = tugMode === 'common' ? gameQs[gameIdx] : team === 0 ? gameQs[tugA] : gameQs[half + tugB];
     if (!q) return;
     if (team === 0 && freezeA > 0) return;
     if (team === 1 && freezeB > 0) return;
@@ -123,13 +147,17 @@ function finishGame(score: number, correct: number) {
       setTugPull(pull);
       setTugScore(team === 0 ? [tugScore[0] + 1, tugScore[1]] : [tugScore[0], tugScore[1] + 1]);
       setTugArrow(team); setTimeout(() => setTugArrow(-1), 900);
-      if (team === 0) setTugA(tugA + 1); else setTugB(tugB + 1);
-      if (Math.abs(pull) >= tugWin) { finishGame(100, tugA + tugB + 1); return; }
+      setTugQuestionLeft(tugQuestionSec);
+      if (Math.abs(pull) >= tugWin) { finishGame(100, tugMode === 'common' ? gameIdx + 1 : tugA + tugB + 1); return; }
+      if (tugMode === 'common') {
+        if (gameIdx + 1 >= gameQs.length) { finishGame(Math.abs(pull) * 100, gameIdx + 1); return; }
+        setGameIdx(gameIdx + 1);
+      } else if (team === 0) setTugA(tugA + 1); else setTugB(tugB + 1);
     } else {
       playSound('wrong');
-      if (team === 0) setFreezeA(3); else setFreezeB(3);
+      if (team === 0) setFreezeA(tugFreezeSec); else setFreezeB(tugFreezeSec);
     }
-    if (tugA + tugB + 1 >= gameQs.length) finishGame(Math.abs(tugPull) * 100, tugA + tugB + 1);
+    if (tugMode === 'separate' && tugA + tugB + 1 >= gameQs.length) finishGame(Math.abs(tugPull) * 100, tugA + tugB + 1);
   }
   function answerVersus(player: 0 | 1, i: number) {
     if (gameDone || vsLock[player] || !gameQs[gameIdx]) return;
@@ -258,7 +286,7 @@ function finishGame(score: number, correct: number) {
 
   useEffect(() => {
     if (gameModeId !== 'tug' || gameDone || !gameQs.length || !tugStarted) return;
-    const t = setInterval(() => { setFreezeA((v) => Math.max(0, v - 1)); setFreezeB((v) => Math.max(0, v - 1)); setTugTime((v) => { if (v <= 1) { setTimeout(() => finishGame(Math.abs(tugPull) * 10, tugA + tugB), 0); return 0; } return v - 1; }); }, 1000);
+    const t = setInterval(() => { setFreezeA((v) => Math.max(0, v - 1)); setFreezeB((v) => Math.max(0, v - 1)); setTugQuestionLeft((v) => { if (v <= 1) { if (tugMode === 'common') { setGameIdx((idx) => { if (idx + 1 >= gameQs.length) { setTimeout(() => finishGame(Math.abs(tugPull) * 10, idx + 1), 0); return idx; } return idx + 1; }); } return tugQuestionSec; } return v - 1; }); setTugTime((v) => { if (v <= 1) { setTimeout(() => finishGame(Math.abs(tugPull) * 10, tugMode === 'common' ? gameIdx : tugA + tugB), 0); return 0; } return v - 1; }); }, 1000);
     return () => clearInterval(t);
   }, [gameModeId, gameDone, tugStarted]);
 
@@ -305,6 +333,9 @@ useEffect(() => {
     if (gameQs.length && !gameDone && gamePicked === null && gameTimeLeft === 0 && !('manual' in mode && mode.manual)) answerGame(-1);
   }, [gameTimeLeft]);
 
+  const toolCategory = (m: typeof TOOLS[number]) => m.game ? 'quiz' : ['names', 'timer', 'noise'].includes(m.id) ? 'call' : 'tool';
+  const filteredTools = TOOLS.filter((m) => (catalogCat === 'all' || toolCategory(m) === catalogCat) && (`${m.name} ${m.desc}`.toLowerCase().includes(catalogSearch.trim().toLowerCase()))).sort((a, b) => catalogSort === 'name' ? a.name.localeCompare(b.name, 'vi') : catalogSort === 'new' ? TOOLS.indexOf(b) - TOOLS.indexOf(a) : (gameBest[b.id] ?? 0) - (gameBest[a.id] ?? 0) || TOOLS.indexOf(a) - TOOLS.indexOf(b));
+
   return (
     <div className="app-shell">
       <header className="topbar"><div className="brand"><strong>🎮 Trò chơi Toán học</strong><span>Toán Thầy Đôi - Love Math</span></div><a href="/">Về trang chính</a></header>
@@ -312,8 +343,10 @@ useEffect(() => {
       {loading && <p className="muted">Đang tải câu hỏi…</p>}
 <main className="no-print">
           {view === 'home' && <>
-            <section className="games-hero"><h2>🎮 Trò chơi & công cụ lớp học</h2><p>Chọn một trò chơi hoặc công cụ để bắt đầu. Câu hỏi lấy từ ngân hàng Toán theo cấp, lớp, bài và mức độ.</p></section>
-            <div className="tool-grid">{TOOLS.map((m, i) => <article key={m.id} className="tool-card" style={{ background: ['linear-gradient(135deg,#e0f2fe,#fef9c3)', 'linear-gradient(135deg,#fce7f3,#e0e7ff)', 'linear-gradient(135deg,#dcfce7,#fef9c3)', 'linear-gradient(135deg,#ffedd5,#fce7f3)'][i % 4] }}><span className="tool-badge">{i % 5 === 0 ? 'NỔI BẬT' : i % 7 === 0 ? 'MỚI' : ''}</span><span className="game-3d-icon">{m.icon}</span><strong>{m.name}</strong><small>{m.desc}</small>{gameBest[m.id] ? <small>Kỷ lục: {gameBest[m.id]}</small> : null}<button className="primary" onClick={() => { setToolId(m.id); if (m.game) setGameModeId(m.id); setView('setup'); }}>Bắt đầu</button></article>)}</div>
+            <section className="games-hero"><h2>🎮 Trò chơi & công cụ lớp học</h2><p>Chọn một trò chơi hoặc công cụ để bắt đầu. Câu hỏi lấy từ ngân hàng Toán hoặc bộ câu hỏi tự tạo, theo cấp, lớp, bài và mức độ.</p></section>
+            <div className="catalog-tools"><input value={catalogSearch} onChange={(e) => setCatalogSearch(e.target.value)} placeholder="Tìm trò chơi…" /><div className="filters">{[['all', 'Tất cả'], ['quiz', 'Khảo bài'], ['call', 'Gọi tên / quản lý lớp'], ['tool', 'Công cụ lớp học']].map(([v, l]) => <button key={v} className={catalogCat === v ? 'primary' : ''} onClick={() => setCatalogCat(v as typeof catalogCat)}>{l}</button>)}</div><label>Sắp xếp<select value={catalogSort} onChange={(e) => setCatalogSort(e.target.value as typeof catalogSort)}><option value="popular">Phổ biến</option><option value="name">Tên A–Z</option><option value="new">Mới nhất</option></select></label></div>
+            <div className="tool-grid">{filteredTools.map((m, i) => <article key={m.id} className="tool-card" style={{ background: ['linear-gradient(135deg,#e0f2fe,#fef9c3)', 'linear-gradient(135deg,#fce7f3,#e0e7ff)', 'linear-gradient(135deg,#dcfce7,#fef9c3)', 'linear-gradient(135deg,#ffedd5,#fce7f3)'][i % 4] }}><span className="tool-badge">{i % 5 === 0 ? 'NỔI BẬT' : i % 7 === 0 ? 'MỚI' : ''}</span><span className="game-3d-icon">{m.icon}</span><strong>{m.name}</strong><small>{m.desc}</small>{gameBest[m.id] ? <small>Kỷ lục: {gameBest[m.id]}</small> : null}<button className="primary" onClick={() => { setToolId(m.id); if (m.game) setGameModeId(m.id); setView('setup'); }}>Bắt đầu</button></article>)}</div>
+            {!filteredTools.length && <p className="notice">Chưa có trò chơi khớp bộ lọc.</p>}
           </>}
           {view === 'setup' && <div className="setup-layout">
             <aside className="setup-side">
@@ -327,18 +360,33 @@ useEffect(() => {
                 <label>Bài<select value={gameLesson} onChange={(e) => setGameLesson(e.target.value)}><option value="">Tất cả bài</option>{ENGLISH_LESSONS[gameGrade].map((l) => <option key={l} value={l}>{l}</option>)}</select></label>
                 <button onClick={() => setSoundOn(!soundOn)}>{soundOn ? '🔊 Âm thanh đúng/sai: Bật' : '🔇 Âm thanh đúng/sai: Tắt'}</button>
               </section>
+              <section className="card"><h3>Bộ câu hỏi</h3>
+                <label>Chọn bộ câu hỏi<select value={selectedSetId} onChange={(e) => setSelectedSetId(e.target.value)}><option value="bank">Ngân hàng Toán Thầy Đôi</option>{customSets.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.questions.length} câu)</option>)}</select></label>
+                <input value={setName} onChange={(e) => setSetName(e.target.value)} placeholder="Tên bộ câu hỏi mới" style={{ width: '100%' }} />
+                <div className="mini-form"><input value={manualQ.content} onChange={(e) => setManualQ({ ...manualQ, content: e.target.value })} placeholder="Nội dung câu hỏi" /><input value={manualQ.a} onChange={(e) => setManualQ({ ...manualQ, a: e.target.value })} placeholder="Đáp án A" /><input value={manualQ.b} onChange={(e) => setManualQ({ ...manualQ, b: e.target.value })} placeholder="Đáp án B" /><input value={manualQ.c} onChange={(e) => setManualQ({ ...manualQ, c: e.target.value })} placeholder="Đáp án C" /><input value={manualQ.d} onChange={(e) => setManualQ({ ...manualQ, d: e.target.value })} placeholder="Đáp án D" /><label>Đáp án đúng<select value={manualQ.correct} onChange={(e) => setManualQ({ ...manualQ, correct: e.target.value })}><option>A</option><option>B</option><option>C</option><option>D</option></select></label><input value={manualQ.explanation} onChange={(e) => setManualQ({ ...manualQ, explanation: e.target.value })} placeholder="Lời giải ngắn" /></div>
+                <textarea value={importText} onChange={(e) => setImportText(e.target.value)} placeholder="Nhập nhanh mỗi câu một dòng: Câu hỏi | A | B | C | D | A | Lời giải" rows={4} style={{ width: '100%' }} />
+                <div className="filters"><button className="primary" onClick={() => { const imported = parseImportedQuestions(importText); const manual = manualQ.content.trim() ? [{ content: manualQ.content.trim(), options: [manualQ.a, manualQ.b, manualQ.c, manualQ.d].map((x) => x.trim()).filter(Boolean), correctIndex: 'ABCD'.indexOf(manualQ.correct), explanation: manualQ.explanation.trim() || `Đáp án đúng: ${manualQ.correct}`, meta: 'Bộ câu hỏi tự tạo' }] : []; const questions = [...manual, ...imported].filter((q) => q.options.length >= 2); if (!questions.length) { setError('Chưa có câu hợp lệ để lưu bộ câu hỏi.'); return; } const id = `set-${Date.now()}`; saveCustomSets([{ id, name: setName.trim() || `Bộ câu hỏi ${customSets.length + 1}`, questions }, ...customSets]); setSelectedSetId(id); setError(''); }}>Lưu bộ câu hỏi</button>{activeCustomSet && <button onClick={() => { saveCustomSets(customSets.filter((s) => s.id !== activeCustomSet.id)); setSelectedSetId('bank'); }}>Xóa bộ đã chọn</button>}</div>
+                <p className="muted">Có thể dán nội dung từ prompt/AI theo định dạng trên; trò chơi sẽ dùng bộ đã chọn thay cho ngân hàng.</p>
+              </section>
+              <section className="card"><h3>Lớp học</h3>
+                <label>Chọn lớp<select value={selectedRosterId} onChange={(e) => { setSelectedRosterId(e.target.value); const r = rosters.find((x) => x.id === e.target.value); if (r) setNameList(r.students.join('\n')); setUsedNames([]); }}><option value="">Danh sách đang nhập</option>{rosters.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.students.length} học sinh)</option>)}</select></label>
+                <input value={className} onChange={(e) => setClassName(e.target.value)} placeholder="Tên lớp mới" style={{ width: '100%' }} />
+                <textarea value={nameList} onChange={(e) => setNameList(e.target.value)} placeholder="Dán danh sách học sinh: mỗi tên một dòng, hoặc dán từ Excel/CSV" rows={4} style={{ width: '100%' }} />
+                <div className="filters"><button className="primary" onClick={() => { const students = nameList.split(/[\n,;\t]+/).map((x) => x.trim()).filter(Boolean); if (!students.length) { setError('Chưa có học sinh để lưu lớp.'); return; } const id = `class-${Date.now()}`; saveRosters([{ id, name: className.trim() || `Lớp ${rosters.length + 1}`, students }, ...rosters]); setSelectedRosterId(id); setUsedNames([]); setError(''); }}>Lưu lớp</button>{selectedRosterId && <button onClick={() => { saveRosters(rosters.filter((r) => r.id !== selectedRosterId)); setSelectedRosterId(''); }}>Xóa lớp đã chọn</button>}</div>
+                <p className="muted">Danh sách lớp dùng cho vòng quay gọi tên không lặp và đường đua học sinh.</p>
+              </section>
               <section className="card"><h3>Hướng dẫn</h3><p className="muted">{selectedTool.desc}. Bản chạy thử gồm 6 câu, điểm tối đa 100.</p></section>
             </aside>
             <div className="setup-main">
               <section className="card stage-preview"><span style={{ fontSize: 72 }}>{selectedTool.icon}</span><h2>{selectedTool.name}</h2><p className="muted">{selectedTool.desc}</p>
-                {selectedTool.id === 'tug' && <div className="filters"><input value={teamNames[0]} onChange={(e) => setTeamNames([e.target.value, teamNames[1]])} /><input value={teamNames[1]} onChange={(e) => setTeamNames([teamNames[0], e.target.value])} /><label>Thời gian trận: 120 giây</label><label>Hơn thắng ngay<select value={tugWin} onChange={(e) => setTugWin(Number(e.target.value))}><option value={3}>3 điểm</option><option value={5}>5 điểm</option><option value={8}>8 điểm</option></select></label><label>Đóng băng khi sai: 3 giây</label></div>}
+                {selectedTool.id === 'tug' && <div className="filters"><input value={teamNames[0]} onChange={(e) => setTeamNames([e.target.value, teamNames[1]])} /><input value={teamNames[1]} onChange={(e) => setTeamNames([teamNames[0], e.target.value])} /><label>Chế độ câu hỏi<select value={tugMode} onChange={(e) => setTugMode(e.target.value as typeof tugMode)}><option value="separate">Hai câu riêng</option><option value="common">Một câu chung</option></select></label><label>Số bước để thắng<select value={tugWin} onChange={(e) => setTugWin(Number(e.target.value))}><option value={3}>3 bước</option><option value={5}>5 bước</option><option value={8}>8 bước</option></select></label><label>Thời gian mỗi câu<select value={tugQuestionSec} onChange={(e) => { const v = Number(e.target.value); setTugQuestionSec(v); setTugQuestionLeft(v); }}><option value={10}>10 giây</option><option value={15}>15 giây</option><option value={20}>20 giây</option><option value={30}>30 giây</option></select></label><label>Đóng băng khi sai<select value={tugFreezeSec} onChange={(e) => setTugFreezeSec(Number(e.target.value))}><option value={2}>2 giây</option><option value={3}>3 giây</option><option value={5}>5 giây</option></select></label><label>Thời gian trận: 120 giây</label></div>}
                 {selectedTool.id === 'versus' && <div className="filters"><label>Số bước để thắng<select value={vsWin} onChange={(e) => setVsWin(Number(e.target.value))}><option value={3}>3 bước</option><option value={5}>5 bước</option><option value={8}>8 bước</option></select></label><label>Đóng băng khi sai: 3 giây</label></div>}
                 {selectedTool.id === 'zombie' && <div className="filters"><label>Tốc độ zombie<select value={zombieSpeed} onChange={(e) => setZombieSpeed(Number(e.target.value))}><option value={2}>Chậm</option><option value={4}>Vừa</option><option value={7}>Nhanh</option></select></label></div>}
                 {selectedTool.game ? <div className="card"><h3>Bản Chạy Thử</h3><p className="muted">6 câu hỏi từ ngân hàng • Điểm tối đa 100 • Mỗi câu đúng khoảng 17 điểm</p><button className="primary" onClick={() => { setView('play'); void startGame(selectedTool.id); }}>▶️ Chạy thử</button></div> : <p className="muted">Công cụ lớp học — dùng ngay bên dưới.</p>}
               </section>
             </div>
           </div>}
-          {view === 'play' && <div className="play-bar"><button onClick={() => setView('setup')}>⬅️ Thoát</button><strong>{selectedTool.icon} {selectedTool.name}</strong><span>Câu {Math.min(gameIdx + 1, Math.max(1, gameQs.length))}/{gameQs.length || 6} • Điểm: {gameScore}</span><button onClick={() => document.documentElement.requestFullscreen?.()}>⛶ Toàn màn hình</button></div>}
+          {view === 'play' && <div className="play-bar"><button onClick={() => setView('setup')}>⬅️ Thoát</button><strong>{selectedTool.icon} {selectedTool.name}</strong><span>Câu {Math.min(gameIdx + 1, Math.max(1, gameQs.length))}/{gameQs.length || 6} • Điểm: {gameScore} • ⏳ {gameModeId === 'tug' ? tugQuestionLeft : gameTimeLeft}s</span><button onClick={() => setSoundOn(!soundOn)}>{soundOn ? '🔊 Âm thanh' : '🔇 Âm thanh'}</button><button onClick={() => setView('setup')}>⚙️ Cài đặt</button><button onClick={() => document.documentElement.requestFullscreen?.()}>⛶ Toàn màn hình</button></div>}
 
           
           <div className="grid">
@@ -346,8 +394,9 @@ useEffect(() => {
               <h3>🎡 Gọi tên ngẫu nhiên</h3>
               <div className="filters">{[['wheel', 'Vòng quay'], ['duck', 'Đua vịt'], ['marble', 'Đua bi'], ['catch', 'Bắt vịt 3D'], ['ferry', 'Người lái đò'], ['lens', 'Ống kính may mắn'], ['pair', 'Ghép cặp']].map(([v, l]) => <button key={v} className={nameStyle === v ? 'primary' : ''} onClick={() => setNameStyle(v)}>{l}</button>)}</div>
               <textarea value={nameList} onChange={(e) => setNameList(e.target.value)} placeholder="Nhập danh sách học sinh, mỗi tên một dòng" rows={4} style={{ width: '100%' }} />
-              <div className="filters"><button className="primary" onClick={() => { const names = nameList.split(/\n|,/).map((x) => x.trim()).filter(Boolean); const pool = names; if (pool.length) { playSound('click'); const pick = pool[Math.floor(Math.random() * pool.length)]; setPickedName(nameStyle === 'pair' ? `${pick} + ${pool[Math.floor(Math.random() * pool.length)]}` : pick); setRacePos(pool.map(() => Math.floor(Math.random() * 80) + 10)); setWheelDeg(wheelDeg + 720 + Math.floor(Math.random() * 360)); } }}>Bắt đầu</button>{pickedName && <strong>🎉 {pickedName}</strong>}</div>
-              {(nameStyle === 'duck' || nameStyle === 'marble') && racePos.length > 0 && <div>{nameList.split(/\n|,/).map((x) => x.trim()).filter(Boolean).slice(0, 8).map((n, i) => <div key={i} className="turn-lane"><span>{nameStyle === 'duck' ? '🦆' : '🔵'} {n}</span><div className="tug-track"><div className="tug-rope" style={{ left: `${racePos[i] ?? 10}%` }}>{nameStyle === 'duck' ? '🦆' : '🔵'}</div></div></div>)}</div>}
+              <div className="filters"><button className="primary" onClick={() => { const pool = rosterStudents.filter((n) => !usedNames.includes(n)); if (pool.length) { playSound('click'); const pick = pool[Math.floor(Math.random() * pool.length)]; const second = pool.filter((n) => n !== pick)[Math.floor(Math.random() * Math.max(1, pool.length - 1))]; setPickedName(nameStyle === 'pair' && second ? `${pick} + ${second}` : pick); setUsedNames([...usedNames, pick]); setRacePos(rosterStudents.map(() => Math.floor(Math.random() * 80) + 10)); setWheelDeg(wheelDeg + 720 + Math.floor(Math.random() * 360)); } else setPickedName('Đã gọi hết danh sách'); }}>Quay chọn học sinh</button><button onClick={() => { setUsedNames([]); setPickedName(''); setRacePos([]); }}>Đặt lại vòng quay</button><label><input type="checkbox" checked={eliminateWinners} onChange={(e) => setEliminateWinners(e.target.checked)} /> Loại người thắng ở vòng sau</label>{pickedName && <strong>🎉 {pickedName}</strong>}</div>
+              <p className="muted">Đã gọi: {usedNames.length}/{rosterStudents.length} học sinh{usedNames.length ? ` • ${usedNames.join(', ')}` : ''}</p>
+              {(nameStyle === 'duck' || nameStyle === 'marble') && <div><div className="filters"><button className="primary" onClick={() => { const pos = rosterStudents.map(() => Math.floor(Math.random() * 80) + 10); setRacePos(pos); const winner = rosterStudents[pos.indexOf(Math.max(...pos))]; if (winner) { setPickedName(winner); if (eliminateWinners) setUsedNames([...usedNames, winner]); } }}>Đua lại</button></div>{rosterStudents.slice(0, 12).map((n, i) => <div key={i} className="turn-lane"><span>{nameStyle === 'duck' ? '🦆' : '🔵'} {n}</span><div className="race-track"><div className="race-fill" style={{ width: `${racePos[i] ?? 10}%` }} /><span className="race-icon" style={{ left: `${racePos[i] ?? 10}%` }}>{nameStyle === 'duck' ? '🦆' : '🔵'}</span></div></div>)}</div>}
               {nameStyle === 'wheel' && <div className="name-wheel" style={{ transform: `rotate(${wheelDeg}deg)` }}><span>🎡</span></div>}
               {nameStyle === 'catch' && <div style={{ fontSize: 44 }}>🦆 🦆 🦆</div>}
               {nameStyle === 'ferry' && <div style={{ fontSize: 44 }}>🛶 🌊</div>}
@@ -386,7 +435,7 @@ useEffect(() => {
             {paperReveal && <p><MathText text={gameQs[gameIdx].explanation} /></p>}
             <div className="filters">{!paperReveal ? <button className="primary" onClick={() => { setPaperReveal(true); playSound('correct'); }}>Chốt đáp án</button> : <button className="primary" onClick={() => { setPaperReveal(false); setPaperVotes([0, 0, 0, 0]); nextGameQuestion(); }}>Câu tiếp theo</button>}<button onClick={() => window.print()}>In thẻ A/B/C/D</button></div><div className="paper-cards">{Array.from({ length: 20 }).map((_, i) => <span key={i} className="paper-card"><i>A</i><b>{i + 1}</b><i>B</i><i>C</i><i>D</i></span>)}</div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = gameQs[tugA]; const qb = gameQs[half + tugB]; const marker = 50 + tugPull * (36 / Math.max(1, tugWin)); const teamPanel = (team: 0 | 1, q: typeof qa, freeze: number) => <section className={`tug2-panel ${team === 0 ? 'blue' : 'red'}`}>
+          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = tugMode === 'common' ? gameQs[gameIdx] : gameQs[tugA]; const qb = tugMode === 'common' ? gameQs[gameIdx] : gameQs[half + tugB]; const marker = 50 + tugPull * (36 / Math.max(1, tugWin)); const teamPanel = (team: 0 | 1, q: typeof qa, freeze: number) => <section className={`tug2-panel ${team === 0 ? 'blue' : 'red'}`}>
               <div className="tug2-question">{q ? <MathText text={q.content} /> : 'Hết câu hỏi'}</div>
               <div className="tug2-answers">{q?.options.map((op, i) => <button key={i} disabled={freeze > 0 || !tugStarted} onClick={() => answerTug(team, i)}><span className="tug2-badge">{String.fromCharCode(65 + i)}</span><MathText text={op} /></button>)}</div>
               {freeze > 0 && <div className="tug2-freeze"><strong>Đóng Băng!</strong><span>{freeze}</span><small>Phạt trả lời sai</small></div>}
@@ -407,7 +456,7 @@ useEffect(() => {
               </div>
               {teamPanel(1, qb, freezeB)}
             </div>
-            {!tugStarted && <div className="tug2-overlay"><div className="tug2-howto"><h3>Cách chơi</h3><ul><li>⏱️ 120 giây</li><li>🏆 Hơn {tugWin} điểm thắng ngay</li><li>❓ Mỗi đội 6 câu riêng</li><li>❄️ Sai bị đóng băng 3 giây</li></ul><div className="filters"><input value={teamNames[0]} onChange={(e) => setTeamNames([e.target.value, teamNames[1]])} /><input value={teamNames[1]} onChange={(e) => setTeamNames([teamNames[0], e.target.value])} /></div><button className="primary" onClick={() => setTugStarted(true)}>Bắt đầu</button></div></div>}
+            {!tugStarted && <div className="tug2-overlay"><div className="tug2-howto"><h3>Cách chơi</h3><ul><li>⏱️ 120 giây</li><li>🏆 Hơn {tugWin} bước thắng ngay</li><li>❓ {tugMode === 'common' ? 'Hai đội cùng một câu hỏi' : 'Mỗi đội 6 câu riêng'}</li><li>⏳ {tugQuestionSec} giây mỗi câu</li><li>❄️ Sai bị đóng băng {tugFreezeSec} giây</li></ul><div className="filters"><input value={teamNames[0]} onChange={(e) => setTeamNames([e.target.value, teamNames[1]])} /><input value={teamNames[1]} onChange={(e) => setTeamNames([teamNames[0], e.target.value])} /></div><button className="primary" onClick={() => setTugStarted(true)}>Bắt đầu</button></div></div>}
           </section>; })()}
           {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'versus' && gameQs[gameIdx] && <section className="card">
             <p><strong>⚔️ Game Đối Kháng</strong> • Câu {gameIdx + 1}/{gameQs.length} • Người chơi 1: {vsScore[0]} • Người chơi 2: {vsScore[1]}</p>

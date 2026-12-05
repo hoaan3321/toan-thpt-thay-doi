@@ -711,3 +711,11 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .vs-steps { display: flex; gap: 4px; justify-content: center; font-size: 26px; }
 .name-wheel { width: 220px; height: 220px; margin: 10px auto; border-radius: 50%; background: conic-gradient(#ef4444 0 45deg,#f59e0b 45deg 90deg,#22c55e 90deg 135deg,#3b82f6 135deg 180deg,#a855f7 180deg 225deg,#ec4899 225deg 270deg,#14b8a6 270deg 315deg,#facc15 315deg 360deg); display: grid; place-items: center; transition: transform 1.2s ease; }
 .name-wheel span { background: #fff; border-radius: 50%; width: 74px; height: 74px; display: grid; place-items: center; font-size: 36px; }
+.catalog-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 14px 0; }
+.catalog-tools input { min-width: min(320px, 100%); }
+.mini-form { display: grid; gap: 8px; margin: 8px 0; }
+.mini-form input { width: 100%; }
+.race-track { position: relative; flex: 1; height: 28px; background: #e0f2fe; border-radius: 999px; overflow: hidden; }
+.race-fill { height: 100%; background: linear-gradient(90deg,#38bdf8,#22c55e); transition: width .6s ease; }
+.race-icon { position: absolute; top: 2px; transform: translateX(-50%); font-size: 20px; transition: left .6s ease; }
+.tug2-answers button *, .modal-answers button *, .abc-answers button *, .stars-answers button *, .tilt-block *, .mines-strip *, .fruit-item *, .flying-word * { pointer-events: none; }
