@@ -719,3 +719,30 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .race-fill { height: 100%; background: linear-gradient(90deg,#38bdf8,#22c55e); transition: width .6s ease; }
 .race-icon { position: absolute; top: 2px; transform: translateX(-50%); font-size: 20px; transition: left .6s ease; }
 .tug2-answers button *, .modal-answers button *, .abc-answers button *, .stars-answers button *, .tilt-block *, .mines-strip *, .fruit-item *, .flying-word * { pointer-events: none; }
+.tool-scene, .stage-scene { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 92px; border-radius: 16px; overflow: hidden; background: linear-gradient(180deg,#bae6fd,#fef9c3); box-shadow: inset 0 -18px 0 rgba(34,197,94,.35), 0 10px 20px rgba(15,23,42,.12); }
+.tool-scene b, .stage-scene strong { font-size: 44px; filter: drop-shadow(0 8px 8px rgba(0,0,0,.25)); animation: sceneBob 1.8s ease-in-out infinite; }
+.tool-scene i, .stage-scene span { font-size: 26px; font-style: normal; }
+.tool-scene em, .stage-scene em { position: absolute; right: 10px; top: 8px; font-style: normal; }
+.stage-scene { min-height: 180px; margin-bottom: 12px; }
+.stage-scene strong { font-size: 76px; } .stage-scene span { font-size: 42px; }
+.scene-ocean { background: linear-gradient(180deg,#7dd3fc,#0369a1 72%,#fde68a); }
+.scene-tug { background: linear-gradient(90deg,#bfdbfe 0 42%,#fef9c3 42% 58%,#fecaca 58%); }
+.scene-wheel { background: radial-gradient(circle at 50% 45%,#fff7ed,#fde68a 55%,#fca5a5); }
+.scene-defense { background: linear-gradient(180deg,#14532d,#fef3c7); }
+.scene-fruit { background: linear-gradient(180deg,#dcfce7,#fef9c3); }
+.scene-race { background: linear-gradient(180deg,#e0f2fe,#dcfce7); }
+@keyframes sceneBob { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-8px) rotate(2deg); } }
+.wheel-wrap { text-align: center; }
+.name-wheel { position: relative; }
+.name-wheel small { position: absolute; left: 50%; top: 50%; transform-origin: 0 0; font-size: 11px; font-weight: 800; color: #111827; white-space: nowrap; }
+.name-wheel.spinning { transition: transform 1.2s cubic-bezier(.12,.8,.16,1); }
+.wheel-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 84px; height: 84px; border-radius: 50%; background: #fff; font-weight: 900; box-shadow: 0 8px 18px rgba(0,0,0,.2); }
+.ocean-scene { position: relative; min-height: 280px; border-radius: 18px; overflow: hidden; background: linear-gradient(180deg,#7dd3fc,#0284c7 68%,#fde68a); }
+.ocean-creature { position: absolute; left: -8%; font-size: 46px; background: transparent; border: 0; animation: swim 9s linear infinite; filter: drop-shadow(0 8px 8px rgba(0,0,0,.25)); }
+@keyframes swim { from { left: -8%; transform: translateY(0); } 50% { transform: translateY(-14px); } to { left: 104%; transform: translateY(0); } }
+.ocean-bubble { position: absolute; bottom: 18px; animation: bubbleUp 3s ease-in infinite; } .ocean-bubble.b1 { left: 22%; } .ocean-bubble.b2 { left: 68%; animation-delay: 1s; }
+@keyframes bubbleUp { from { transform: translateY(0); opacity: .9; } to { transform: translateY(-180px); opacity: 0; } }
+.ocean-sand { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 24px; }
+.ocean-qbox { margin-top: 12px; background: #fff; border-radius: 14px; padding: 12px; }
+.tug2-flag { position: absolute; top: 12px; font-size: 28px; z-index: 2; } .tug2-flag.blue-flag { left: 12px; filter: hue-rotate(190deg); } .tug2-flag.red-flag { right: 12px; }
+.tug2-river { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font-size: 24px; opacity: .85; }
