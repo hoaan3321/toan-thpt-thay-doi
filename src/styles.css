@@ -746,3 +746,7 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .ocean-qbox { margin-top: 12px; background: #fff; border-radius: 14px; padding: 12px; }
 .tug2-flag { position: absolute; top: 12px; font-size: 28px; z-index: 2; } .tug2-flag.blue-flag { left: 12px; filter: hue-rotate(190deg); } .tug2-flag.red-flag { right: 12px; }
 .tug2-river { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); font-size: 24px; opacity: .85; }
+.tug-art { width: 100%; height: 100%; display: block; }
+.tool-scene .tug-art { min-height: 92px; }
+.stage-scene .tug-art { min-height: 180px; }
+.tug2-center .tug-art { position: absolute; inset: 0; opacity: .96; }

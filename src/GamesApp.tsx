@@ -334,6 +334,22 @@ useEffect(() => {
     if (gameQs.length && !gameDone && gamePicked === null && gameTimeLeft === 0 && !('manual' in mode && mode.manual)) answerGame(-1);
   }, [gameTimeLeft]);
 
+  const TugArt = ({ pull = 0 }: { pull?: number }) => {
+    const kid = (x: number, y: number, flip: number, shirt: string, pants: string, hair: string) => <g transform={`translate(${x} ${y}) scale(${flip} 1)`}>
+      <circle cx="0" cy="-54" r="22" fill="#ffd9b3" /><path d="M-22 -58 Q0 -84 22 -58 Q10 -68 -4 -66 Q-16 -64 -22 -58" fill={hair} />
+      <rect x="-20" y="-34" width="42" height="48" rx="14" fill={shirt} /><path d="M-8 12 L-24 48 M14 12 L28 42" stroke={pants} strokeWidth="13" strokeLinecap="round" />
+      <path d="M16 -18 L52 -8 M14 2 L34 10" stroke="#ffd9b3" strokeWidth="10" strokeLinecap="round" /><circle cx="8" cy="-52" r="3" fill="#222" /><path d="M4 -42 Q12 -36 20 -42" stroke="#b45309" strokeWidth="3" fill="none" strokeLinecap="round" />
+    </g>;
+    return <svg className="tug-art" viewBox="0 0 640 360" role="img" aria-label="Minh họa hai đội học sinh kéo co">
+      <rect width="640" height="360" rx="24" fill="#e0f2fe" /><circle cx="560" cy="52" r="30" fill="#fde68a" /><rect y="250" width="640" height="110" fill="#fef3c7" />
+      <path d="M40 300 L600 230" stroke="#a78bfa" strokeWidth="5" strokeLinecap="round" /><path d="M320 110 V300" stroke="#22c55e" strokeWidth="5" strokeDasharray="10 10" />
+      <path d={`M150 178 L${320 + pull * 10} 168 L490 178`} stroke="#92400e" strokeWidth="8" fill="none" strokeLinecap="round" />
+      <path d={`M${320 + pull * 10} 168 l-14 26 l18 -6 l10 16 l8 -24 z`} fill="#ec4899" />
+      {kid(120, 205, -1, '#14b8a6', '#1d4ed8', '#3f2a1d')}{kid(185, 190, -1, '#f97316', '#7c3aed', '#111827')}{kid(250, 178, -1, '#facc15', '#dc2626', '#5b3418')}
+      {kid(390, 178, 1, '#38bdf8', '#16a34a', '#3f2a1d')}{kid(455, 190, 1, '#a855f7', '#f97316', '#111827')}{kid(520, 205, 1, '#22c55e', '#2563eb', '#5b3418')}
+      <text x="36" y="58" fontSize="34" fontWeight="900" fill="#dc2626">KÉO CO</text>
+    </svg>;
+  };
   const sceneFor = (id: string) => {
     if (['tug', 'versus', 'stars'].includes(id)) return { cls: 'scene-tug', main: '🚩', left: '🧒🧒', right: '🧒🧒', extra: '🎀' };
     if (id === 'ocean' || id === 'treasure') return { cls: 'scene-ocean', main: '🐠', left: '🐙', right: '🦀', extra: '🫧' };
@@ -373,7 +389,7 @@ useEffect(() => {
           {view === 'home' && <>
             <section className="games-hero"><h2>🎮 Trò chơi & công cụ lớp học</h2><p>Chọn một trò chơi hoặc công cụ để bắt đầu. Câu hỏi lấy từ ngân hàng Toán hoặc bộ câu hỏi tự tạo, theo cấp, lớp, bài và mức độ.</p></section>
             <div className="catalog-tools"><input value={catalogSearch} onChange={(e) => setCatalogSearch(e.target.value)} placeholder="Tìm trò chơi…" /><div className="filters">{[['all', 'Tất cả'], ['quiz', 'Khảo bài'], ['call', 'Gọi tên / quản lý lớp'], ['tool', 'Công cụ lớp học']].map(([v, l]) => <button key={v} className={catalogCat === v ? 'primary' : ''} onClick={() => setCatalogCat(v as typeof catalogCat)}>{l}</button>)}</div><label>Sắp xếp<select value={catalogSort} onChange={(e) => setCatalogSort(e.target.value as typeof catalogSort)}><option value="popular">Phổ biến</option><option value="name">Tên A–Z</option><option value="new">Mới nhất</option></select></label></div>
-            <div className="tool-grid">{filteredTools.map((m, i) => <article key={m.id} className="tool-card" style={{ background: ['linear-gradient(135deg,#e0f2fe,#fef9c3)', 'linear-gradient(135deg,#fce7f3,#e0e7ff)', 'linear-gradient(135deg,#dcfce7,#fef9c3)', 'linear-gradient(135deg,#ffedd5,#fce7f3)'][i % 4] }}><span className="tool-badge">{i % 5 === 0 ? 'NỔI BẬT' : i % 7 === 0 ? 'MỚI' : ''}</span>{(() => { const sc = sceneFor(m.id); return <span className={`tool-scene ${sc.cls}`}><i>{sc.left}</i><b>{sc.main}</b><i>{sc.right}</i><em>{sc.extra}</em></span>; })()}<strong>{m.name}</strong><small>{m.desc}</small>{gameBest[m.id] ? <small>Kỷ lục: {gameBest[m.id]}</small> : null}<button className="primary" onClick={() => { setToolId(m.id); if (m.game) setGameModeId(m.id); setView('setup'); }}>Bắt đầu</button></article>)}</div>
+            <div className="tool-grid">{filteredTools.map((m, i) => <article key={m.id} className="tool-card" style={{ background: ['linear-gradient(135deg,#e0f2fe,#fef9c3)', 'linear-gradient(135deg,#fce7f3,#e0e7ff)', 'linear-gradient(135deg,#dcfce7,#fef9c3)', 'linear-gradient(135deg,#ffedd5,#fce7f3)'][i % 4] }}><span className="tool-badge">{i % 5 === 0 ? 'NỔI BẬT' : i % 7 === 0 ? 'MỚI' : ''}</span>{m.id === 'tug' ? <span className="tool-scene scene-tug"><TugArt /></span> : (() => { const sc = sceneFor(m.id); return <span className={`tool-scene ${sc.cls}`}><i>{sc.left}</i><b>{sc.main}</b><i>{sc.right}</i><em>{sc.extra}</em></span>; })()}<strong>{m.name}</strong><small>{m.desc}</small>{gameBest[m.id] ? <small>Kỷ lục: {gameBest[m.id]}</small> : null}<button className="primary" onClick={() => { setToolId(m.id); if (m.game) setGameModeId(m.id); setView('setup'); }}>Bắt đầu</button></article>)}</div>
             {!filteredTools.length && <p className="notice">Chưa có trò chơi khớp bộ lọc.</p>}
           </>}
           {view === 'setup' && <div className="setup-layout">
@@ -406,7 +422,7 @@ useEffect(() => {
               <section className="card"><h3>Hướng dẫn</h3><p className="muted">{selectedTool.desc}. Bản chạy thử gồm 6 câu, điểm tối đa 100.</p></section>
             </aside>
             <div className="setup-main">
-              <section className="card stage-preview">{(() => { const sc = sceneFor(selectedTool.id); return <div className={`stage-scene ${sc.cls}`}><span>{sc.left}</span><strong>{sc.main}</strong><span>{sc.right}</span><em>{sc.extra}</em></div>; })()}<h2>{selectedTool.name}</h2><p className="muted">{selectedTool.desc}</p>
+              <section className="card stage-preview">{selectedTool.id === 'tug' ? <div className="stage-scene scene-tug"><TugArt /></div> : (() => { const sc = sceneFor(selectedTool.id); return <div className={`stage-scene ${sc.cls}`}><span>{sc.left}</span><strong>{sc.main}</strong><span>{sc.right}</span><em>{sc.extra}</em></div>; })()}<h2>{selectedTool.name}</h2><p className="muted">{selectedTool.desc}</p>
                 {selectedTool.id === 'tug' && <div className="filters"><input value={teamNames[0]} onChange={(e) => setTeamNames([e.target.value, teamNames[1]])} /><input value={teamNames[1]} onChange={(e) => setTeamNames([teamNames[0], e.target.value])} /><label>Chế độ câu hỏi<select value={tugMode} onChange={(e) => setTugMode(e.target.value as typeof tugMode)}><option value="separate">Hai câu riêng</option><option value="common">Một câu chung</option></select></label><label>Số bước để thắng<select value={tugWin} onChange={(e) => setTugWin(Number(e.target.value))}><option value={3}>3 bước</option><option value={5}>5 bước</option><option value={8}>8 bước</option></select></label><label>Thời gian mỗi câu<select value={tugQuestionSec} onChange={(e) => { const v = Number(e.target.value); setTugQuestionSec(v); setTugQuestionLeft(v); }}><option value={10}>10 giây</option><option value={15}>15 giây</option><option value={20}>20 giây</option><option value={30}>30 giây</option></select></label><label>Đóng băng khi sai<select value={tugFreezeSec} onChange={(e) => setTugFreezeSec(Number(e.target.value))}><option value={2}>2 giây</option><option value={3}>3 giây</option><option value={5}>5 giây</option></select></label><label>Thời gian trận: 120 giây</label></div>}
                 {selectedTool.id === 'versus' && <div className="filters"><label>Số bước để thắng<select value={vsWin} onChange={(e) => setVsWin(Number(e.target.value))}><option value={3}>3 bước</option><option value={5}>5 bước</option><option value={8}>8 bước</option></select></label><label>Đóng băng khi sai: 3 giây</label></div>}
                 {selectedTool.id === 'zombie' && <div className="filters"><label>Tốc độ zombie<select value={zombieSpeed} onChange={(e) => setZombieSpeed(Number(e.target.value))}><option value={2}>Chậm</option><option value={4}>Vừa</option><option value={7}>Nhanh</option></select></label></div>}
@@ -473,6 +489,7 @@ useEffect(() => {
             <div className="tug2-arena">
               {teamPanel(0, qa, freezeA)}
               <div className="tug2-center">
+                <TugArt pull={tugPull} />
                 <span className="tug2-flag blue-flag">🚩</span><span className="tug2-flag red-flag">🚩</span><span className="tug2-river">🌊 🌊 🌊</span>
                 <div className="tug2-line" />
                 <div className="tug2-group" style={{ left: `${marker}%` }}>
