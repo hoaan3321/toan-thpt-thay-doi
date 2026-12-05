@@ -3136,7 +3136,7 @@ function baseChapter(chapter: string): string {
           </div>
           <div className="grid stats-grid">
             <section className="card metric-card"><h2>Tổng số câu</h2><p className="big">{overview?.total ?? '—'}</p><p>Lý thuyết: {overview?.theory ?? '—'} bài</p><p>Toán tiếng Anh: <strong>{englishTotalAll || '—'}</strong> câu</p><button className="primary" onClick={() => setTab('english')}>Mở Toán tiếng Anh</button></section>
-            <section className="card metric-card"><h2>Theo lớp</h2>{levelGrades.map((g) => <p key={g}>{gradeLabel(g)}: <strong>{overview?.byGrade[g] ?? '—'}</strong></p>)}</section>
+            <section className="card metric-card"><h2>Theo lớp</h2>{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((g) => <p key={g}>{gradeLabel(g)}: <strong>{overview?.byGrade[g] ?? '—'}</strong></p>)}</section>
             <section className="card metric-card"><h2>Theo mức</h2>{LEVELS.map((l) => <p key={l}>{l}: <strong>{overview?.byLevel[l] ?? '—'}</strong></p>)}</section>
             <section className="card metric-card"><h2>Theo phần</h2>{QTYPES.map((q) => <p key={q}>{QTYPE_LABEL[q]}: <strong>{overview?.byType[q] ?? '—'}</strong></p>)}</section>
           </div>
