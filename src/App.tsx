@@ -1005,13 +1005,23 @@ export default function App() {
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [showAccountMenu, setShowAccountMenu] = useState(false);
 
+  // Tách từ khóa tìm kiếm thành từng token chữ/số để gõ "A'B' = 3", "AN = 2NC" hay
+  // "MN // AB" đều tìm được nội dung lưu dạng LaTeX ($A'B'=3$, $AN=2NC$, $MN\parallel AB$).
+  const searchTokens = (raw: string) => raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(/\s+/).filter(Boolean).slice(0, 5);
+  const searchAndParam = (raw: string, fields: string[]) => {
+    const tokens = searchTokens(raw);
+    if (!tokens.length) return '';
+    const groups = tokens.map((t) => `or(${fields.map((f) => `${f}.ilike.*${t}*`).join(',')})`);
+    return `(${groups.join(',')})`;
+  };
+
   const bankParams = useMemo(() => {
     const p = eqParams({ grade, lesson: bankLesson || undefined, level: level || undefined, qtype: qtype || undefined });
     if (chapter.trim()) p.set('chapter', ilike(chapter.trim()));
     if (dang.trim()) p.set('dang', ilike(dang.trim()));
     if (search.trim()) {
-      const s = search.trim().replace(/[%*,()]/g, ' ');
-      p.set('or', `(content.ilike.*${s}*,correct.ilike.*${s}*,explanation.ilike.*${s}*,dang.ilike.*${s}*,chapter.ilike.*${s}*)`);
+      const and = searchAndParam(search, ['content', 'correct', 'explanation', 'dang', 'chapter']);
+      if (and) p.set('and', and);
     }
     return p;
   }, [grade, bankLesson, chapter, dang, level, qtype, search]);
@@ -1038,8 +1048,8 @@ export default function App() {
   const englishParams = useMemo(() => {
     const p = eqParams({ grade: englishGrade === 'all' ? undefined : englishGrade, level: englishLevel || undefined, lesson_vi: englishLesson || undefined, dang_vi: englishDang || undefined, interesting: englishOnlyInteresting ? 'true' : undefined });
     if (englishSearch.trim()) {
-      const q = englishSearch.trim().replace(/[%*,()]/g, ' ');
-      p.set('or', `(title.ilike.*${q}*,problem.ilike.*${q}*,answer.ilike.*${q}*,solution_en.ilike.*${q}*,solution_vi.ilike.*${q}*,dang.ilike.*${q}*,dang_vi.ilike.*${q}*,lesson.ilike.*${q}*,lesson_vi.ilike.*${q}*)`);
+      const and = searchAndParam(englishSearch, ['title', 'problem', 'answer', 'solution_en', 'solution_vi', 'dang', 'dang_vi', 'lesson', 'lesson_vi']);
+      if (and) p.set('and', and);
     }
     return p;
   }, [englishGrade, englishLevel, englishLesson, englishDang, englishOnlyInteresting, englishSearch]);
@@ -2875,7 +2885,7 @@ function baseChapter(chapter: string): string {
           <div className="auth-brand"><span className="brand-mark">∑</span><div><strong>Toán Thầy Đôi - Love Math</strong><small>Nền tảng dạy & học Toán từ lớp 1 đến Ôn thi đại học</small></div></div>
           <section className="auth-benefits">
             <h2>Đăng ký để dùng thử 3 ngày full tính năng</h2>
-            <p>Có mã mời được thêm 3 ngày. Giá đang giảm đến 24/12: 7 ngày 49.000đ · 30 ngày 99.000đ.</p>
+            <p>Có mã mời được thêm 3 ngày. {promoDaysLeft > 0 ? 'Giá đang giảm đến 24/12: 7 ngày 49.000đ · 30 ngày 99.000đ.' : 'Giá chính thức: 7 ngày 79.000đ · 30 ngày 160.000đ.'}</p>
             <ul>
               <li>Ngân hàng câu hỏi lớp 1–12 và Ôn thi đại học</li>
               <li>Tạo đề theo ma trận, in đề/đáp án chuẩn Word</li>
@@ -3152,7 +3162,7 @@ function baseChapter(chapter: string): string {
             <label>Dạng<input value={dang} onChange={(e) => setDang(e.target.value)} placeholder="Dạng toán" /></label>
             <label>Mức<select value={level} onChange={(e) => setLevel(e.target.value)}><option value="">Tất cả</option>{LEVELS.map((l) => <option key={l}>{l}</option>)}</select></label>
             <label>Loại<select value={qtype} onChange={(e) => setQtype(e.target.value)}><option value="">Tất cả</option>{QTYPES.map((q) => <option key={q} value={q}>{QTYPE_LABEL[q]}</option>)}</select></label>
-            <label>Tìm kiếm<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nội dung, đáp án, lời giải" /></label>
+            <label>Tìm kiếm<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nội dung, đáp án, lời giải — gõ cả dấu = / ' đều được" /></label>
             <button onClick={() => { setPage(0); void loadBank(0); }}>Lọc</button>
             <label className="check"><input type="checkbox" checked={showAnswers} onChange={(e) => setShowAnswers(e.target.checked)} /> Hiện đáp án/lời giải</label>
           </section>
@@ -3795,7 +3805,7 @@ function baseChapter(chapter: string): string {
             <p className="muted">Tài khoản mới được dùng thử 3 ngày full tính năng. Hết hạn, bạn chọn gói gia hạn để tiếp tục dùng full tính năng. Sau khi đăng nhập và tạo giao dịch, app tự kiểm tra thanh toán mỗi 10 giây; khi thanh toán hoàn thành, full tính năng tự động mở ngay và hệ thống ghi sổ giao dịch.</p>
             {session ? <p><strong>{session.user?.email}</strong> · {isAdmin ? 'Quản trị toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Đang dùng full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản đang giới hạn'}</p> : <p className="notice">Bạn đăng nhập hoặc tạo tài khoản trước, sau đó chọn gói gia hạn tại đây.</p>}
             <section className="notice">
-              <strong>Hiện đang giảm giá{promoDaysLeft > 0 ? ` — còn ${promoDaysLeft} ngày` : ''}:</strong> Gói 7 ngày <strong>49.000đ</strong> và Gói 30 ngày <strong>99.000đ</strong>, cùng giảm khoảng <strong>38%</strong> so với giá chính thức. Từ 25/12, giá chính thức là Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>160.000đ</strong>; app tự áp giá chính thức khi tạo giao dịch.
+              {promoDaysLeft > 0 ? <><strong>Hiện đang giảm giá — còn {promoDaysLeft} ngày:</strong> Gói 7 ngày <strong>49.000đ</strong> và Gói 30 ngày <strong>99.000đ</strong>, cùng giảm khoảng <strong>38%</strong> so với giá chính thức. Từ 25/12, giá chính thức là Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>160.000đ</strong>; app tự áp giá chính thức khi tạo giao dịch.</> : <><strong>Giá chính thức từ 25/12:</strong> Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>160.000đ</strong>.</>}
             </section>
             <div className="grid">
               {PAYMENT_PACKAGES.map((pack) => {
