@@ -3550,7 +3550,7 @@ function baseChapter(chapter: string): string {
                         {qs.map((q, i) => (
                           <article className="question" key={q.id}>
                             <p><strong>{en ? 'Question' : 'Câu'} {i + 1}.</strong> <MathText text={stripSourcePrefix(q.content)} /></p>
-                            {q.image_url && <img className="figure" src={q.image_url} alt="Hình minh họa" />}
+                            {q.image_url ? <img className="figure" src={q.image_url} alt="Hình minh họa" /> : <AutoFigure content={q.content} />}
                             {q.options?.length > 0 && <div className={`options-grid cols-${q.qtype === 'tf' ? 1 : optionLayout(q.options)}`}>{q.options.map((op, oi) => <span key={oi}><strong>{q.qtype === 'tf' ? `${'abcd'[oi] ?? oi + 1})` : `${'ABCD'[oi] ?? oi + 1}.`}</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
                           </article>
                         ))}
@@ -3625,7 +3625,7 @@ function baseChapter(chapter: string): string {
                     {qs.map((q, i) => (
                       <article className="question" key={q.id}>
                         <p><strong>{en ? 'Question' : 'Câu'} {i + 1}.</strong> <MathText text={stripSourcePrefix(q.content)} /></p>
-                        {q.image_url && <img className="figure" src={q.image_url} alt="Hình minh họa" />}
+                        {q.image_url ? <img className="figure" src={q.image_url} alt="Hình minh họa" /> : <AutoFigure content={q.content} />}
                         {q.options?.length > 0 && <div className={`options-grid cols-${q.qtype === 'tf' ? 1 : optionLayout(q.options)}`}>{q.options.map((op, oi) => <span key={oi}><strong>{q.qtype === 'tf' ? `${'abcd'[oi] ?? oi + 1})` : `${'ABCD'[oi] ?? oi + 1}.`}</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
                         {showAnswers && <div className="answer"><p><strong>{en ? 'Answer' : 'Đáp án'}:</strong> <MathText text={q.correct} /></p>{q.explanation && <p><strong>{en ? 'Solution' : 'Lời giải'}:</strong> <MathText text={q.explanation} /></p>}</div>}
                       </article>
@@ -3690,7 +3690,7 @@ function baseChapter(chapter: string): string {
             <article className="card" key={q.id}>
               <p className="meta">Câu {i + 1} · {QTYPE_LABEL[q.qtype]} · {fmtPoints(Number(q.points || 0))} điểm</p>
               <div className="content"><MathText text={q.content} /></div>
-              {q.image_url && <img className="figure" src={q.image_url} alt="Hình minh họa" />}
+              {q.image_url ? <img className="figure" src={q.image_url} alt="Hình minh họa" /> : <AutoFigure content={q.content} />}
               {q.qtype === 'single' && <div className="choices">{(q.options ?? []).map((op, oi) => <label className="check" key={oi}><input type="radio" name={`q-${q.id}`} checked={Number(answers[String(q.id)]) === oi} onChange={() => setAnswers({ ...answers, [String(q.id)]: oi })} /> <strong>{'ABCD'[oi] ?? oi + 1}.</strong> <MathText text={stripOptionPrefix(op)} /></label>)}</div>}
               {q.qtype === 'tf' && (q.options?.length ?? 0) > 0 && <div className="options-grid cols-1">{(q.options ?? []).map((op, oi) => <span key={oi}><strong>{'abcd'[oi] ?? oi + 1})</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
               {q.qtype === 'tf' && <div className="filters">{['a', 'b', 'c', 'd'].map((k) => <label key={k}>Ý {k}<select value={String(((answers[String(q.id)] as Record<string, string> | undefined)?.[k]) ?? '')} onChange={(e) => setAnswers({ ...answers, [String(q.id)]: { ...((answers[String(q.id)] as Record<string, string> | undefined) ?? {}), [k]: e.target.value } })}><option value="">Chọn</option><option>Đúng</option><option>Sai</option></select></label>)}</div>}
@@ -4025,12 +4025,89 @@ function baseChapter(chapter: string): string {
   );
 }
 
+// Hình minh họa tự vẽ cho câu hình học không gian chưa có ảnh gắn kèm:
+// chỉ vẽ khối cơ bản đúng nhãn đỉnh đọc được từ đề (tứ diện, hình chóp, lăng trụ, hộp/lập phương),
+// cạnh khuất vẽ nét đứt; không thêm điểm phụ nào ngoài đề.
+function AutoFigure({ content }: { content: string }) {
+  const text = content.replace(/\$/g, ' ').replace(/\\[a-zA-Z]+/g, ' ');
+  const label = (x: number, y: number, t: string) => <text key={t + x} x={x} y={y} fontSize="17" fontWeight="700" fill="#111827">{t}</text>;
+  const line = (x1: number, y1: number, x2: number, y2: number, dashed = false) => <line key={`${x1}-${y1}-${x2}-${y2}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#334155" strokeWidth="2" strokeDasharray={dashed ? '6 5' : undefined} strokeLinecap="round" />;
+  const wrap = (title: string, children: React.ReactNode) => (
+    <figure className="auto-figure">
+      <svg viewBox="0 0 340 250" role="img" aria-label={title}>{children}</svg>
+      <figcaption>Hình minh họa tự vẽ theo đề</figcaption>
+    </figure>
+  );
+
+  const box = text.match(/([A-Z])([A-Z])([A-Z])([A-Z])\s*\.\s*\1'\2'\3'\4'/);
+  if (box && /(lập phương|hình hộp|lăng trụ)/i.test(text)) {
+    const [, a, b, c, d] = box;
+    const A = [70, 210], B = [230, 210], C = [282, 150], D = [122, 150], A2 = [70, 92], B2 = [230, 92], C2 = [282, 36], D2 = [122, 36];
+    return wrap('Hình hộp', <>
+      {line(A[0], A[1], D[0], D[1], true)}{line(D[0], D[1], D2[0], D2[1], true)}{line(D[0], D[1], C[0], C[1], true)}
+      {line(A[0], A[1], B[0], B[1])}{line(B[0], B[1], C[0], C[1])}{line(A[0], A[1], A2[0], A2[1])}{line(B[0], B[1], B2[0], B2[1])}{line(C[0], C[1], C2[0], C2[1])}
+      {line(A2[0], A2[1], B2[0], B2[1])}{line(B2[0], B2[1], C2[0], C2[1])}{line(C2[0], C2[1], D2[0], D2[1])}{line(D2[0], D2[1], A2[0], A2[1])}
+      {label(A[0] - 18, A[1] + 16, a)}{label(B[0] + 6, B[1] + 16, b)}{label(C[0] + 8, C[1] + 6, c)}{label(D[0] - 20, D[1] + 4, d)}
+      {label(A2[0] - 22, A2[1] - 6, `${a}'`)}{label(B2[0] + 6, B2[1] - 6, `${b}'`)}{label(C2[0] + 8, C2[1] - 4, `${c}'`)}{label(D2[0] - 8, D2[1] - 10, `${d}'`)}
+    </>);
+  }
+
+  const prism = text.match(/([A-Z])([A-Z])([A-Z])\s*\.\s*\1'\2'\3'/);
+  if (prism && /lăng trụ/i.test(text)) {
+    const [, a, b, c] = prism;
+    const A = [70, 208], B = [232, 208], C = [172, 132], A2 = [112, 104], B2 = [274, 104], C2 = [214, 34];
+    return wrap('Hình lăng trụ', <>
+      {line(A[0], A[1], C[0], C[1], true)}{line(A[0], A[1], B[0], B[1])}{line(B[0], B[1], C[0], C[1])}
+      {line(A[0], A[1], A2[0], A2[1])}{line(B[0], B[1], B2[0], B2[1])}{line(C[0], C[1], C2[0], C2[1])}
+      {line(A2[0], A2[1], B2[0], B2[1])}{line(B2[0], B2[1], C2[0], C2[1])}{line(C2[0], C2[1], A2[0], A2[1])}
+      {label(A[0] - 18, A[1] + 16, a)}{label(B[0] + 6, B[1] + 16, b)}{label(C[0] + 8, C[1] + 6, c)}
+      {label(A2[0] - 24, A2[1] - 6, `${a}'`)}{label(B2[0] + 6, B2[1] - 6, `${b}'`)}{label(C2[0] + 4, C2[1] - 8, `${c}'`)}
+    </>);
+  }
+
+  const pyramid4 = text.match(/hình chóp\s+([A-Z])\s*\.\s*([A-Z])([A-Z])([A-Z])([A-Z])/i);
+  if (pyramid4) {
+    const [, s, a, b, c, d] = pyramid4;
+    const A = [58, 208], B = [238, 216], C = [286, 140], D = [106, 132], S = [172, 38];
+    return wrap('Hình chóp', <>
+      {line(C[0], C[1], D[0], D[1], true)}{line(A[0], A[1], D[0], D[1], true)}
+      {line(A[0], A[1], B[0], B[1])}{line(B[0], B[1], C[0], C[1])}
+      {line(S[0], S[1], A[0], A[1])}{line(S[0], S[1], B[0], B[1])}{line(S[0], S[1], C[0], C[1])}{line(S[0], S[1], D[0], D[1])}
+      {label(S[0] - 6, S[1] - 10, s)}{label(A[0] - 18, A[1] + 16, a)}{label(B[0] + 4, B[1] + 16, b)}{label(C[0] + 8, C[1] + 6, c)}{label(D[0] - 22, D[1] + 4, d)}
+    </>);
+  }
+
+  const pyramid3 = text.match(/hình chóp\s+([A-Z])\s*\.\s*([A-Z])([A-Z])([A-Z])(?![A-Z])/i);
+  if (pyramid3) {
+    const [, s, a, b, c] = pyramid3;
+    const A = [58, 208], B = [262, 208], C = [202, 126], S = [148, 40];
+    return wrap('Hình chóp', <>
+      {line(A[0], A[1], C[0], C[1], true)}{line(A[0], A[1], B[0], B[1])}{line(B[0], B[1], C[0], C[1])}
+      {line(S[0], S[1], A[0], A[1])}{line(S[0], S[1], B[0], B[1])}{line(S[0], S[1], C[0], C[1])}
+      {label(S[0] - 6, S[1] - 10, s)}{label(A[0] - 18, A[1] + 16, a)}{label(B[0] + 6, B[1] + 16, b)}{label(C[0] + 8, C[1] + 6, c)}
+    </>);
+  }
+
+  const tetra = text.match(/tứ diện\s+([A-Z])([A-Z])([A-Z])([A-Z])/i);
+  if (tetra) {
+    const [, a, b, c, d] = tetra;
+    const A = [58, 206], B = [264, 210], C = [188, 128], D = [118, 42];
+    return wrap('Tứ diện', <>
+      {line(A[0], A[1], C[0], C[1], true)}{line(A[0], A[1], B[0], B[1])}{line(B[0], B[1], C[0], C[1])}
+      {line(D[0], D[1], A[0], A[1])}{line(D[0], D[1], B[0], B[1])}{line(D[0], D[1], C[0], C[1])}
+      {label(D[0] - 6, D[1] - 10, d)}{label(A[0] - 18, A[1] + 16, a)}{label(B[0] + 6, B[1] + 16, b)}{label(C[0] + 8, C[1] + 6, c)}
+    </>);
+  }
+
+  return null;
+}
+
 function QuestionCard({ q, showAnswers }: { q: Question; showAnswers: boolean }) {
   return (
     <article className="card question-card">
       <p className="meta">ID {q.id} · Lớp {q.grade} · {q.chapter} · Bài: {q.lesson || '—'} · Dạng: {q.dang} · {q.level} · {QTYPE_LABEL[q.qtype]} · {q.points} điểm</p>
       <div className="content"><MathText text={q.content} /></div>
-      {q.image_url && <img className="figure" src={q.image_url} alt="Hình minh họa" />}
+      {q.image_url ? <img className="figure" src={q.image_url} alt="Hình minh họa" /> : <AutoFigure content={q.content} />}
       {q.options?.length > 0 && <div className={`options-grid cols-${q.qtype === 'tf' ? 1 : optionLayout(q.options)}`}>{q.options.map((op, i) => <span key={i}><strong>{q.qtype === 'tf' ? `${'abcd'[i] ?? i + 1})` : `${'ABCD'[i] ?? i + 1}.`}</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
       {showAnswers && (
         <div className="answer">
