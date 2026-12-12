@@ -2501,15 +2501,21 @@ function baseChapter(chapter: string): string {
     return { cells, groups, lessons, dist, totalPts, ptsOf, pct };
   }
 
-  function tableDocxBlob(title: string, rows: string[][], extra: { title: string; rows: string[][] }[] = []): Blob {
+  type DocxCell = string | { t: string; bold?: boolean; italic?: boolean; shade?: string; color?: string; align?: string };
+  function tableDocxBlob(title: string, rows: DocxCell[][], extra: { title: string; rows: DocxCell[][] }[] = []): Blob {
     const enc = new TextEncoder();
-    const run = (text: string, bold = false) => `<w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
-    const para = (text: string, bold = false, align = '') => `<w:p><w:pPr>${align ? `<w:jc w:val="${align}"/>` : ''}<w:spacing w:after="40"/></w:pPr>${run(text, bold)}</w:p>`;
-    const cell = (text: string, bold = false) => `<w:tc><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/></w:tcBorders></w:tcPr>${para(text, bold)}</w:tc>`;
-    const makeTable = (rs: string[][]) => `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>${rs.map((r, i) => `<w:tr>${r.map((c) => cell(c, i === 0)).join('')}</w:tr>`).join('')}</w:tbl>`;
+    const run = (text: string, o: { bold?: boolean; italic?: boolean; color?: string } = {}) => `<w:r><w:rPr>${o.bold ? '<w:b/>' : ''}${o.italic ? '<w:i/>' : ''}${o.color ? `<w:color w:val="${o.color}"/>` : ''}<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
+    const para = (text: string, bold = false, align = '') => `<w:p><w:pPr>${align ? `<w:jc w:val="${align}"/>` : ''}<w:spacing w:after="40"/></w:pPr>${run(text, { bold })}</w:p>`;
+    const cell = (c: DocxCell, header = false) => {
+      const o = typeof c === 'string' ? { t: c } : c;
+      const lines = String(o.t ?? '').split('\n');
+      const paras = lines.map((ln) => `<w:p><w:pPr><w:jc w:val="${o.align ?? 'center'}"/><w:spacing w:after="20"/></w:pPr>${run(ln, { bold: header || o.bold, italic: o.italic, color: o.color })}</w:p>`).join('');
+      return `<w:tc><w:tcPr>${o.shade ? `<w:shd w:val="clear" w:fill="${o.shade}"/>` : ''}<w:tcBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/></w:tcBorders><w:vAlign w:val="center"/></w:tcPr>${paras}</w:tc>`;
+    };
+    const makeTable = (rs: DocxCell[][]) => rs.length ? `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>${rs.map((r, i) => `<w:tr>${r.map((c) => cell(c, i < 2)).join('')}</w:tr>`).join('')}</w:tbl>` : '';
     const table = makeTable(rows) + extra.map((e) => para(e.title, true, 'center') + makeTable(e.rows)).join('');
-    const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${para(title, true, 'center')}${para(en ? `Grade ${mGrade} Mathematics · ${examDateTime(true)}` : `Toán lớp ${mGrade} · ${examDateTime()}`, false, 'center')}${table}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>`;
-    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="20"/></w:rPr></w:style></w:styles>`;
+    const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${para(title, true, 'center')}${table}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>`;
+    const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="22"/></w:rPr></w:style></w:styles>`;
     const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
     const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
     const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
@@ -2531,66 +2537,103 @@ function baseChapter(chapter: string): string {
     return rows;
   }
 
-  // Mẫu chuẩn (file thầy gửi 2026-12-12): cột DT1/DT2/DT3/Tự luận, mỗi dạng chia Biết/Hiểu/VD;
-  // ô ma trận ghi mã câu (C1, C2a...) để thấy rõ câu nào ở mức nào; cuối bảng có
-  // Tổng số lệnh hỏi / Tổng điểm / Tỉ lệ % và ghi chú điểm từng dạng.
-  function dtHeaders(): string[][] {
-    const dt = en ? ['DT1 (Multiple choice)', 'DT2 (True/False)', 'DT3 (Short answer)', 'Free response'] : ['DT1', 'DT2', 'DT3', 'Tự luận'];
-    const lv = en ? ['Knowing', 'Understanding', 'Applying'] : ['Biết', 'Hiểu', 'VD'];
-    return [
-      [en ? 'No.' : 'TT', en ? 'Chapter/Topic' : 'Chương/Chủ đề', en ? 'Content' : 'Nội dung', ...dt.flatMap((d) => [d, '', '']), en ? 'Total' : 'Tổng', '', '', en ? 'Score %' : 'Tỉ lệ %'],
-      ['', '', '', ...QTYPES.flatMap(() => lv), ...lv, ''],
-    ];
-  }
+  // Y nguyên mẫu thầy gửi: DT1 Biết/Hiểu; DT2 Biết/Hiểu/VD; DT3 Hiểu/VD; Tự luận Hiểu/VD.
+  const DT_COLS: { q: QType; label: string; shade: string; groups: string[] }[] = [
+    { q: 'single', label: 'DT1', shade: 'E2EFDA', groups: ['B', 'H'] },
+    { q: 'tf', label: 'DT2', shade: 'DDEBF7', groups: ['B', 'H', 'VD'] },
+    { q: 'short', label: 'DT3', shade: 'FFF2CC', groups: ['H', 'VD'] },
+    { q: 'essay', label: en ? 'Free response' : 'Tự luận', shade: 'F2F2F2', groups: ['H', 'VD'] },
+  ];
+  const groupLabel = (g: string) => en ? (g === 'B' ? 'Knowing' : g === 'H' ? 'Understanding' : 'Applying') : (g === 'B' ? 'Biết' : g === 'H' ? 'Hiểu' : 'VD');
+  const groupLevels = (g: string): Level[] => g === 'B' ? ['NB'] : g === 'H' ? ['TH'] : ['VD', 'VDC'];
 
   function codesInCell(lessonName: string, qt: QType, groupKey: string): string {
     const code = generated[0];
     if (!code) return '';
-    const levels = groupKey === 'B' ? ['NB'] : groupKey === 'H' ? ['TH'] : ['VD', 'VDC'];
+    const levels = groupLevels(groupKey);
     const out: string[] = [];
     code.questions.filter((q) => q.qtype === qt).forEach((q, i) => {
       const qLesson = lessonTitle(q.lesson || q.chapter) || q.lesson || q.chapter;
       const lName = lessonTitle(lessonName) || lessonName;
-      if (qLesson === lName && levels.includes(q.level)) out.push(qt === 'tf' ? `C${i + 1}a-d` : `C${i + 1}`);
+      if (qLesson === lName && levels.includes(q.level)) out.push(qt === 'tf' ? `C${i + 1}a\nC${i + 1}b\nC${i + 1}c\nC${i + 1}d` : `C${i + 1}`);
     });
-    return out.join(' ');
+    return out.join('\n');
+  }
+
+  function dtFooterRows(withTotal: boolean): DocxCell[][] {
+    const { cells, groups, pct } = matrixExportData();
+    const lenh = DT_COLS.flatMap((d) => d.groups.map((g) => ({ t: String((cells ? groupLevels(g).reduce((a, l) => a + cells[l][d.q], 0) : 0) * (d.q === 'tf' ? 4 : 1) || ''), bold: true, shade: d.shade })));
+    const diem = DT_COLS.flatMap((d) => d.groups.map((g) => ({ t: fmtPts(partNeed[d.q] > 0 && cells ? groupLevels(g).reduce((b, l) => b + cells[l][d.q], 0) * (partPoints[d.q] / partNeed[d.q]) : 0, en), bold: true, shade: d.shade })));
+    const groupPts = groups.map((g) => QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0));
+    const totalLenh = groups.map((g) => String(QTYPES.reduce((a, q) => a + (cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) : 0) * (q === 'tf' ? 4 : 1), 0)));
+    const tiLe: DocxCell[] = DT_COLS.flatMap((d) => d.groups.map((g, gi) => ({ t: gi === 0 ? pct(partPoints[d.q]).replace('%', '') : '', bold: true, shade: 'FFFF00' })));
+    if (withTotal) {
+      return [
+        [{ t: '', }, { t: en ? 'Total prompts' : 'Tổng số lệnh hỏi', bold: true }, '', ...lenh, ...totalLenh.map((t) => ({ t, bold: true })), ''],
+        ['', { t: en ? 'Total score' : 'Tổng điểm', bold: true }, '', ...diem, ...groupPts.map((v) => ({ t: fmtPts(v, en), bold: true })), { t: fmtPts(groupPts.reduce((a, b) => a + b, 0), en), bold: true }],
+        ['', { t: en ? 'Percentage' : 'Tỉ lệ %', bold: true, shade: 'FFFF00' }, { t: '', shade: 'FFFF00' }, ...tiLe, { t: pct(groupPts[0] + groupPts[1]).replace('%', ''), bold: true, shade: 'FFFF00' }, { t: '', shade: 'FFFF00' }, { t: pct(groupPts[2]).replace('%', ''), bold: true, shade: 'FFFF00' }, { t: '100', bold: true, shade: 'FFFF00' }],
+      ];
+    }
+    return [
+      ['', '', '', { t: en ? 'Total prompts' : 'Tổng số lệnh hỏi', bold: true }, ...lenh],
+      ['', '', '', { t: en ? 'Total score' : 'Tổng điểm', bold: true }, ...diem],
+      ['', '', '', { t: en ? 'Percentage' : 'Tỉ lệ %', bold: true, shade: 'FFFF00' }, ...tiLe],
+    ];
   }
 
   function matrixDocxBlob(): Blob {
-    const { cells, groups, lessons, dist, totalPts, ptsOf, pct } = matrixExportData();
-    const rows: string[][] = dtHeaders();
-    lessons.forEach((l, i) => {
+    const { groups, lessons, dist, ptsOf, pct } = matrixExportData();
+    const rows: DocxCell[][] = [
+      [{ t: en ? 'No.' : 'TT', bold: true }, { t: en ? 'Chapter/Topic' : 'Chương/\nChủ đề', bold: true }, { t: en ? 'Content' : 'Nội dung', bold: true }, ...DT_COLS.flatMap((d) => d.groups.map((g, gi) => ({ t: gi === 0 ? (en ? 'Assessment level' : 'Mức độ đánh giá') : '', bold: true }))), { t: en ? 'Total' : 'Tổng', bold: true }, '', '', { t: en ? 'Ratio' : 'Tỉ lệ', bold: true }],
+      ['', '', '', ...DT_COLS.flatMap((d) => d.groups.map((g, gi) => ({ t: gi === 0 ? d.label : '', bold: true, shade: d.shade }))), '', '', '', ''],
+      ['', '', '', ...DT_COLS.flatMap((d) => d.groups.map((g) => ({ t: groupLabel(g), bold: true, shade: d.shade }))), ...groups.map((g) => ({ t: groupLabel(g.key), bold: true })), ''],
+    ];
+    const chapters: { name: string; idx: number[] }[] = [];
+    lessons.forEach((l, i) => { const ch = baseChapter(l.name) || l.name; const f = chapters.find((c) => c.name === ch); if (f) f.idx.push(i); else chapters.push({ name: ch, idx: [i] }); });
+    chapters.forEach((ch, ci) => ch.idx.forEach((i, ri) => {
+      const l = lessons[i];
       const lp = QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + ptsOf(i, q, g.key), 0), 0);
-      const cellVals = QTYPES.flatMap((q) => groups.map((g) => generated.length ? codesInCell(l.name, q, g.key) : String(dist[i][`${q}|${g.key}`] || '')));
-      const totals = groups.map((g) => String(QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0), 0) || ''));
-      rows.push([String(i + 1), en ? lessonEnName(l.name) : (baseChapter(l.name) || l.name), en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), ...cellVals, ...totals, pct(lp)]);
-    });
-    const lenhHoi = QTYPES.flatMap((q) => groups.map((g) => String((cells ? g.levels.reduce((a, l) => a + cells[l][q], 0) : 0) * (q === 'tf' ? 4 : 1) || '')));
-    const diem = QTYPES.flatMap((q) => groups.map((g) => fmtPts(partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0, en)));
-    const groupPts = groups.map((g) => QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0));
-    rows.push(['', '', en ? 'Total prompts' : 'Tổng số lệnh hỏi', ...lenhHoi, ...groups.map((g) => String(g.levels.reduce((a, l) => a + levelNeed[l], 0))), '']);
-    rows.push(['', '', en ? 'Total score' : 'Tổng điểm', ...diem, ...groupPts.map((v) => fmtPts(v, en)), fmtPts(totalPts, en)]);
-    rows.push(['', '', en ? 'Percentage' : 'Tỉ lệ %', ...QTYPES.flatMap((q) => [pct(partPoints[q]), '', '']), ...groupPts.map((v) => pct(v)), '100%']);
-    const note = en ? 'Note: DT1 (multiple choice), DT2 (true/false, scored per statement), DT3 (short answer), Free response. Question codes (C1, C2a-d...) show which question sits at each level in the first exam code.' : 'Lưu ý: DT1 (Trắc nghiệm bốn lựa chọn), DT2 (Trắc nghiệm Đúng/Sai, tính điểm theo ý), DT3 (Trắc nghiệm trả lời ngắn), Tự luận. Mã câu (C1, C2a-d...) cho thấy câu nào ở mức nào trong mã đề đầu tiên.';
-    return tableDocxBlob(en ? 'EXAM MATRIX' : 'MA TRẬN ĐỀ KIỂM TRA', rows, [{ title: note, rows: [] }, { title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
+      const cellVals = DT_COLS.flatMap((d) => d.groups.map((g) => ({ t: generated.length ? codesInCell(l.name, d.q, g) : String(dist[i][`${d.q}|${g}`] || ''), shade: d.shade })));
+      const totals = groups.map((g) => ({ t: String(QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0) * (q === 'tf' ? 4 : 1), 0) || ''), bold: true }));
+      rows.push([
+        { t: ri === 0 ? String(ci + 1) : '', bold: true },
+        { t: ri === 0 ? (en ? lessonEnName(ch.name) : ch.name) : '', bold: true },
+        { t: en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), italic: true },
+        ...cellVals, ...totals, pct(lp),
+      ]);
+    }));
+    rows.push(...dtFooterRows(true));
+    const perQ = (q: QType) => partNeed[q] > 0 ? fmtPts(partPoints[q] / partNeed[q], en) : '0';
+    const note = en
+      ? `Note: DT1 (multiple choice): ${perQ('single')} points/question; DT2 (true/false): ${fmtPts(partNeed.tf > 0 ? partPoints.tf / partNeed.tf / 4 : 0, true)} points/statement; DT3 (short answer): ${perQ('short')} points/question; Free response: ${perQ('essay')} points/question.`
+      : `Lưu ý: DT1 (Trắc nghiệm bốn lựa chọn): ${perQ('single')} điểm/câu; DT2 (Trắc nghiệm Đúng/Sai): ${fmtPts(partNeed.tf > 0 ? partPoints.tf / partNeed.tf / 4 : 0, false)} điểm/ý; DT3 (Trắc nghiệm trả lời ngắn): ${perQ('short')} điểm/câu; Tự luận: ${perQ('essay')} điểm/câu.`;
+    const title = en ? `I. EXAM MATRIX — GRADE ${mGrade} MATHEMATICS (Time: ${duration} minutes)` : `I. MA TRẬN ĐỀ KIỂM TRA\nMÔN TOÁN – LỚP ${mGrade} (Thời gian: ${duration} phút)`;
+    return tableDocxBlob(title, rows, [{ title: note, rows: [] }, { title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
   }
 
   function specDocxBlob(): Blob {
-    const { cells, groups, lessons, dist } = matrixExportData();
+    const { groups, lessons, dist } = matrixExportData();
     const yeuCau: Record<string, string> = en ? { B: 'Knowing: recognize the basic concepts, definitions and properties of the content.', H: 'Understanding: understand and directly apply knowledge and properties to familiar problems.', VD: 'Applying: apply knowledge to solve problems, including real-life problems.' } : { B: 'Nhận biết: nhận biết được các khái niệm, định nghĩa, tính chất cơ bản của nội dung.', H: 'Thông hiểu: hiểu và áp dụng trực tiếp kiến thức, tính chất vào bài toán quen thuộc.', VD: 'Vận dụng: vận dụng kiến thức để giải quyết bài toán, kể cả bài toán thực tiễn.' };
-    const dt = en ? ['DT1', 'DT2', 'DT3', 'Free response'] : ['DT1', 'DT2', 'DT3', 'Tự luận'];
-    const lv = en ? ['Knowing', 'Understanding', 'Applying'] : ['Biết', 'Hiểu', 'VD'];
-    const rows: string[][] = [
-      [en ? 'No.' : 'TT', en ? 'Chapter/Topic' : 'Chương/Chủ đề', en ? 'Content' : 'Nội dung', en ? 'Learning outcomes' : 'Yêu cầu cần đạt', ...dt.flatMap((d) => [d, '', ''])],
-      ['', '', '', en ? 'Questions by level' : 'Số câu hỏi ở các mức độ đánh giá', ...QTYPES.flatMap(() => lv)],
+    const rows: DocxCell[][] = [
+      [{ t: 'TT', bold: true }, { t: en ? 'Chapter/Topic' : 'Chương/\nChủ đề', bold: true }, { t: en ? 'Content' : 'Nội dung', bold: true }, { t: en ? 'Learning outcomes' : 'Yêu cầu cần đạt', bold: true }, ...DT_COLS.flatMap((d) => d.groups.map((g, gi) => ({ t: gi === 0 ? (en ? 'Questions by level' : 'Số câu hỏi ở các mức độ đánh giá') : '', bold: true })))],
+      ['', '', '', '', ...DT_COLS.flatMap((d) => d.groups.map((g, gi) => ({ t: gi === 0 ? d.label : '', bold: true, shade: d.shade })))],
+      ['', '', '', '', ...DT_COLS.flatMap((d) => d.groups.map((g) => ({ t: groupLabel(g), bold: true, shade: d.shade })))],
     ];
-    lessons.forEach((l, i) => rows.push([String(i + 1), en ? lessonEnName(l.name) : (baseChapter(l.name) || l.name), en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join(' '), ...QTYPES.flatMap((q) => groups.map((g) => String(dist[i][`${q}|${g.key}`] || '')))]));
-    const lenhHoi = QTYPES.flatMap((q) => groups.map((g) => String((cells ? g.levels.reduce((a, l) => a + cells[l][q], 0) : 0) * (q === 'tf' ? 4 : 1) || '')));
-    const diem = QTYPES.flatMap((q) => groups.map((g) => fmtPts(partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0, en)));
-    rows.push(['', '', '', en ? 'Total prompts' : 'Tổng số lệnh hỏi', ...lenhHoi]);
-    rows.push(['', '', '', en ? 'Total score' : 'Tổng điểm', ...diem]);
-    rows.push(['', '', '', en ? 'Percentage' : 'Tỉ lệ %', ...QTYPES.flatMap((q) => [matrixExportData().pct(partPoints[q]), '', ''])]);
-    return tableDocxBlob(en ? 'EXAM SPECIFICATION' : 'BẢN ĐẶC TẢ MA TRẬN ĐỀ KIỂM TRA', rows, [{ title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
+    const chapters: { name: string; idx: number[] }[] = [];
+    lessons.forEach((l, i) => { const ch = baseChapter(l.name) || l.name; const f = chapters.find((c) => c.name === ch); if (f) f.idx.push(i); else chapters.push({ name: ch, idx: [i] }); });
+    chapters.forEach((ch, ci) => ch.idx.forEach((i, ri) => {
+      const l = lessons[i];
+      rows.push([
+        { t: ri === 0 ? String(ci + 1) : '', bold: true },
+        { t: ri === 0 ? (en ? lessonEnName(ch.name) : ch.name) : '', bold: true },
+        { t: en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), italic: true },
+        { t: groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join('\n'), align: 'left' },
+        ...DT_COLS.flatMap((d) => d.groups.map((g) => ({ t: String((dist[i][`${d.q}|${g}`] ?? 0) * (d.q === 'tf' ? 4 : 1) || ''), shade: d.shade }))),
+      ]);
+    }));
+    rows.push(...dtFooterRows(false));
+    const title = en ? `II. EXAM SPECIFICATION — GRADE ${mGrade} MATHEMATICS` : `II. BẢN ĐẶC TẢ MA TRẬN ĐỀ KIỂM TRA MÔN TOÁN - LỚP ${mGrade}`;
+    return tableDocxBlob(title, rows, [{ title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
   }
 
   async function downloadExamBundle() {
@@ -3491,24 +3534,28 @@ function baseChapter(chapter: string): string {
             const chapters: { name: string; idx: number[] }[] = [];
             lessons.forEach((l, i) => { const ch = baseChapter(l.name) || l.name; const f = chapters.find((c) => c.name === ch); if (f) f.idx.push(i); else chapters.push({ name: ch, idx: [i] }); });
             return (<>
-            <h3>{en ? 'Exam matrix' : 'Ma trận đề'}</h3>
-            <div style={{ overflowX: 'auto' }}><table><thead>
-              <tr><th rowSpan={3}>{en ? 'No.' : 'TT'}</th><th rowSpan={3}>{en ? 'Chapter/Topic' : 'Chương/chủ đề'}</th><th rowSpan={3}>{en ? 'Content' : 'Nội dung'}</th><th colSpan={12}>{en ? 'Assessment level' : 'Mức độ đánh giá'}</th><th colSpan={3}>{en ? 'Total' : 'Tổng'}</th><th rowSpan={3}>{en ? 'Score %' : 'Tỉ lệ % điểm'}</th></tr>
-              <tr>{QTYPES.map((q) => <th key={q} colSpan={3}>{partGroup[q]}</th>)}<th colSpan={3}></th></tr>
-              <tr>{QTYPES.flatMap((q) => groups.map((g) => <th key={`${q}${g.key}`}>{g.label}</th>))}{groups.map((g) => <th key={g.key}>{g.label}</th>)}</tr>
+            <h3>{en ? `I. EXAM MATRIX — GRADE ${mGrade} MATHEMATICS (Time: ${duration} minutes)` : `I. MA TRẬN ĐỀ KIỂM TRA — MÔN TOÁN – LỚP ${mGrade} (Thời gian: ${duration} phút)`}</h3>
+            <div style={{ overflowX: 'auto' }}><table className="dt-table"><thead>
+              <tr><th rowSpan={3}>TT</th><th rowSpan={3}>{en ? 'Chapter/Topic' : 'Chương/Chủ đề'}</th><th rowSpan={3}>{en ? 'Content' : 'Nội dung'}</th><th colSpan={9}>{en ? 'Assessment level' : 'Mức độ đánh giá'}</th><th colSpan={3}>{en ? 'Total' : 'Tổng'}</th><th rowSpan={3}>{en ? 'Ratio' : 'Tỉ lệ'}</th></tr>
+              <tr>{DT_COLS.map((d) => <th key={d.q} colSpan={d.groups.length} style={{ background: `#${d.shade}` }}>{d.label}</th>)}<th colSpan={3}></th></tr>
+              <tr>{DT_COLS.flatMap((d) => d.groups.map((g) => <th key={`${d.q}${g}`} style={{ background: `#${d.shade}` }}>{groupLabel(g)}</th>))}{groups.map((g) => <th key={g.key}>{groupLabel(g.key)}</th>)}</tr>
             </thead><tbody>
-              {chapters.map((ch, ci) => ch.idx.map((i, ri) => { const lp = QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + ptsOf(i, q, g.key), 0), 0); return (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}>{ci + 1}</td>}{ri === 0 && <td rowSpan={ch.idx.length}>{en ? lessonEnName(ch.name) : ch.name}</td>}<td>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</td>{QTYPES.flatMap((q) => groups.map((g) => <td key={`${q}${g.key}`}>{generated.length ? codesInCell(lessons[i].name, q, g.key) : (dist[i][`${q}|${g.key}`] || '')}</td>))}{groups.map((g) => <td key={g.key}><strong>{QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0), 0) || ''}</strong></td>)}<td>{pct(lp)}</td></tr>); }))}
-              <tr><td colSpan={3}><strong>{en ? 'Total prompts' : 'Tổng số lệnh hỏi'}</strong></td>{QTYPES.flatMap((q) => groups.map((g) => <td key={`${q}${g.key}`}>{cells ? g.levels.reduce((a, l) => a + cells[l][q], 0) : 0}</td>))}{groups.map((g) => <td key={g.key}><strong>{g.levels.reduce((a, l) => a + levelNeed[l], 0)}</strong></td>)}<td><strong>100%</strong></td></tr>
-              <tr><td colSpan={3}><strong>{en ? 'Total score' : 'Tổng số điểm'}</strong></td>{QTYPES.map((q) => <td key={q} colSpan={3}>{fmtPts(partPoints[q], en)}</td>)}{groups.map((g) => <td key={g.key}>{fmtPts(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0), en)}</td>)}<td>{fmtPts(totalPts, en)}</td></tr>
-              <tr><td colSpan={3}><strong>{en ? 'Percentage' : 'Tỉ lệ %'}</strong></td>{QTYPES.map((q) => <td key={q} colSpan={3}>{pct(partPoints[q])}</td>)}{groups.map((g) => <td key={g.key}>{pct(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0))}</td>)}<td>100%</td></tr>
+              {chapters.map((ch, ci) => ch.idx.map((i, ri) => { const lp = QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + ptsOf(i, q, g.key), 0), 0); return (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}><strong>{ci + 1}</strong></td>}{ri === 0 && <td rowSpan={ch.idx.length}><strong>{en ? lessonEnName(ch.name) : ch.name}</strong></td>}<td><em>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</em></td>{DT_COLS.flatMap((d) => d.groups.map((g) => <td key={`${d.q}${g}`} style={{ background: `#${d.shade}`, whiteSpace: 'pre-line' }}>{generated.length ? codesInCell(lessons[i].name, d.q, g) : (dist[i][`${d.q}|${g}`] || '')}</td>))}{groups.map((g) => <td key={g.key}><strong>{QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0) * (q === 'tf' ? 4 : 1), 0) || ''}</strong></td>)}<td>{pct(lp)}</td></tr>); }))}
+              <tr><td colSpan={3}><strong>{en ? 'Total prompts' : 'Tổng số lệnh hỏi'}</strong></td>{DT_COLS.flatMap((d) => d.groups.map((g) => <td key={`${d.q}${g}`} style={{ background: `#${d.shade}` }}><strong>{cells ? groupLevels(g).reduce((a, l) => a + cells[l][d.q], 0) * (d.q === 'tf' ? 4 : 1) || '' : ''}</strong></td>))}{groups.map((g) => <td key={g.key}><strong>{QTYPES.reduce((a, q) => a + (cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) : 0) * (q === 'tf' ? 4 : 1), 0)}</strong></td>)}<td></td></tr>
+              <tr><td colSpan={3}><strong>{en ? 'Total score' : 'Tổng điểm'}</strong></td>{DT_COLS.flatMap((d) => d.groups.map((g) => <td key={`${d.q}${g}`} style={{ background: `#${d.shade}` }}><strong>{fmtPts(partNeed[d.q] > 0 && cells ? groupLevels(g).reduce((b, l) => b + cells[l][d.q], 0) * (partPoints[d.q] / partNeed[d.q]) : 0, en)}</strong></td>))}{groups.map((g) => <td key={g.key}><strong>{fmtPts(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0), en)}</strong></td>)}<td><strong>{fmtPts(totalPts, en)}</strong></td></tr>
+              <tr style={{ background: '#ffff00' }}><td colSpan={3}><strong>{en ? 'Percentage' : 'Tỉ lệ %'}</strong></td>{DT_COLS.map((d) => <td key={d.q} colSpan={d.groups.length}><strong>{pct(partPoints[d.q]).replace('%', '')}</strong></td>)}<td colSpan={2}><strong>{pct(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? (cells.NB[q] + cells.TH[q]) * (partPoints[q] / partNeed[q]) : 0), 0)).replace('%', '')}</strong></td><td><strong>{pct(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? (cells.VD[q] + cells.VDC[q]) * (partPoints[q] / partNeed[q]) : 0), 0)).replace('%', '')}</strong></td><td><strong>100</strong></td></tr>
             </tbody></table></div>
-            <h3>{en ? 'Exam specification' : 'Bản đặc tả ma trận đề kiểm tra'}</h3>
-            <div style={{ overflowX: 'auto' }}><table><thead>
-              <tr><th rowSpan={2}>{en ? 'No.' : 'TT'}</th><th rowSpan={2}>{en ? 'Chapter/Topic' : 'Chương/Chủ đề'}</th><th rowSpan={2}>{en ? 'Content' : 'Nội dung'}</th><th rowSpan={2}>{en ? 'Learning outcomes' : 'Yêu cầu cần đạt'}</th><th colSpan={12}>{en ? 'Questions by level' : 'Số câu hỏi ở các mức độ đánh giá'}</th></tr>
-              <tr>{QTYPES.map((q) => <th key={q} colSpan={3}>{partGroup[q]}</th>)}</tr>
-              <tr><th colSpan={4}></th>{QTYPES.flatMap((q) => groups.map((g) => <th key={`${q}${g.key}`}>{g.label}</th>))}</tr>
+            <p><em><strong>{en ? 'Note:' : 'Lưu ý:'}</strong> {en ? `DT1 (multiple choice): ${fmtPts(partNeed.single > 0 ? partPoints.single / partNeed.single : 0, true)} points/question; DT2 (true/false): ${fmtPts(partNeed.tf > 0 ? partPoints.tf / partNeed.tf / 4 : 0, true)} points/statement; DT3 (short answer): ${fmtPts(partNeed.short > 0 ? partPoints.short / partNeed.short : 0, true)} points/question; Free response: ${fmtPts(partNeed.essay > 0 ? partPoints.essay / partNeed.essay : 0, true)} points/question.` : `DT1 (Trắc nghiệm bốn lựa chọn): ${fmtPts(partNeed.single > 0 ? partPoints.single / partNeed.single : 0, false)} điểm/câu; DT2 (Trắc nghiệm Đúng/Sai): ${fmtPts(partNeed.tf > 0 ? partPoints.tf / partNeed.tf / 4 : 0, false)} điểm/ý; DT3 (Trắc nghiệm trả lời ngắn): ${fmtPts(partNeed.short > 0 ? partPoints.short / partNeed.short : 0, false)} điểm/câu; Tự luận: ${fmtPts(partNeed.essay > 0 ? partPoints.essay / partNeed.essay : 0, false)} điểm/câu.`}</em></p>
+            <h3>{en ? `II. EXAM SPECIFICATION — GRADE ${mGrade} MATHEMATICS` : `II. BẢN ĐẶC TẢ MA TRẬN ĐỀ KIỂM TRA MÔN TOÁN - LỚP ${mGrade}`}</h3>
+            <div style={{ overflowX: 'auto' }}><table className="dt-table"><thead>
+              <tr><th rowSpan={3}>TT</th><th rowSpan={3}>{en ? 'Chapter/Topic' : 'Chương/Chủ đề'}</th><th rowSpan={3}>{en ? 'Content' : 'Nội dung'}</th><th rowSpan={3}>{en ? 'Learning outcomes' : 'Yêu cầu cần đạt'}</th><th colSpan={9}>{en ? 'Questions by level' : 'Số câu hỏi ở các mức độ đánh giá'}</th></tr>
+              <tr>{DT_COLS.map((d) => <th key={d.q} colSpan={d.groups.length} style={{ background: `#${d.shade}` }}>{d.label}</th>)}</tr>
+              <tr>{DT_COLS.flatMap((d) => d.groups.map((g) => <th key={`${d.q}${g}`} style={{ background: `#${d.shade}` }}>{groupLabel(g)}</th>))}</tr>
             </thead><tbody>
-              {chapters.map((ch, ci) => ch.idx.map((i, ri) => (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}>{ci + 1}</td>}{ri === 0 && <td rowSpan={ch.idx.length}>{en ? lessonEnName(ch.name) : ch.name}</td>}<td>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</td><td>{groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join(' ')}</td>{QTYPES.flatMap((q) => groups.map((g) => <td key={`${q}${g.key}`}>{dist[i][`${q}|${g.key}`] || ''}</td>))}</tr>)))}
+              {chapters.map((ch, ci) => ch.idx.map((i, ri) => (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}><strong>{ci + 1}</strong></td>}{ri === 0 && <td rowSpan={ch.idx.length}><strong>{en ? lessonEnName(ch.name) : ch.name}</strong></td>}<td><em>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</em></td><td style={{ textAlign: 'left', whiteSpace: 'pre-line' }}>{groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join('\n')}</td>{DT_COLS.flatMap((d) => d.groups.map((g) => <td key={`${d.q}${g}`} style={{ background: `#${d.shade}` }}>{(dist[i][`${d.q}|${g}`] ?? 0) * (d.q === 'tf' ? 4 : 1) || ''}</td>))}</tr>)))}
+              <tr><td colSpan={4}><strong>{en ? 'Total prompts' : 'Tổng số lệnh hỏi'}</strong></td>{DT_COLS.flatMap((d) => d.groups.map((g) => <td key={`${d.q}${g}`} style={{ background: `#${d.shade}` }}><strong>{cells ? groupLevels(g).reduce((a, l) => a + cells[l][d.q], 0) * (d.q === 'tf' ? 4 : 1) || '' : ''}</strong></td>))}</tr>
+              <tr><td colSpan={4}><strong>{en ? 'Total score' : 'Tổng điểm'}</strong></td>{DT_COLS.flatMap((d) => d.groups.map((g) => <td key={`${d.q}${g}`} style={{ background: `#${d.shade}` }}><strong>{fmtPts(partNeed[d.q] > 0 && cells ? groupLevels(g).reduce((b, l) => b + cells[l][d.q], 0) * (partPoints[d.q] / partNeed[d.q]) : 0, en)}</strong></td>))}</tr>
+              <tr style={{ background: '#ffff00' }}><td colSpan={4}><strong>{en ? 'Percentage' : 'Tỉ lệ %'}</strong></td>{DT_COLS.map((d) => <td key={d.q} colSpan={d.groups.length}><strong>{pct(partPoints[d.q]).replace('%', '')}</strong></td>)}</tr>
             </tbody></table></div>
             {generated.length > 0 && (<>
             <h3>{en ? 'Question levels by exam code' : 'Mức độ từng câu theo mã đề'}</h3>

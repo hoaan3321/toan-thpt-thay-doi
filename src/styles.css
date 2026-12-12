@@ -760,3 +760,4 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .stage-scene .tug-art { min-height: 180px; }
 .tug2-center .tug-art { position: absolute; inset: 0; opacity: .96; }
 .level-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #e0e7ff; color: #3730a3; font-size: 12px; font-weight: 700; vertical-align: middle; }
+.dt-table th, .dt-table td { text-align: center; vertical-align: middle; }
