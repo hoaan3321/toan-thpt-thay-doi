@@ -310,8 +310,11 @@ function downloadBlob(filename: string, blob: Blob) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
+  a.remove();
+  // Thu hồi URL chậm một chút để trình duyệt điện thoại kịp bắt đầu tải file.
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
 }
 
 function latexToText(input: string): string {
@@ -514,7 +517,8 @@ function latexToOmmlInner(s: string): string {
 }
 
 function xmlEscape(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  // Bỏ ký tự điều khiển không hợp lệ trong XML 1.0 (Word sẽ báo file lỗi nếu còn sót).
+  return String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 const CRC_TABLE = (() => {
@@ -529,7 +533,7 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function zipStore(files: { name: string; data: Uint8Array }[]): Blob {
+function zipStore(files: { name: string; data: Uint8Array }[], mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'): Blob {
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const central: Uint8Array[] = [];
@@ -547,7 +551,7 @@ function zipStore(files: { name: string; data: Uint8Array }[]): Blob {
   }
   const centralBytes = join(central);
   const end = join([u32(0x06054b50), u16(0), u16(0), u16(files.length), u16(files.length), u32(centralBytes.length), u32(offset), u16(0)]);
-  return new Blob([join([...chunks, centralBytes, end]) as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+  return new Blob([join([...chunks, centralBytes, end]) as BlobPart], { type: mime });
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -2530,24 +2534,35 @@ function baseChapter(chapter: string): string {
 
   async function downloadExamBundle() {
     if (!generated.length) { setMatrixMsg('Hãy sinh mã đề trước khi tải bộ đề.'); return; }
-    try {
-      setMatrixMsg('Đang tạo bộ đề gồm đề, ma trận và bảng đặc tả...');
-      const files = en ? [
-        { name: 'math-exam.docx', blob: examDocxBlob('de') },
-        { name: 'exam-matrix.docx', blob: matrixDocxBlob() },
-        { name: 'specification.docx', blob: specDocxBlob() },
-      ] : [
-        { name: 'de-toan.docx', blob: examDocxBlob('de') },
-        { name: 'ma-tran-de.docx', blob: matrixDocxBlob() },
-        { name: 'bang-dac-ta.docx', blob: specDocxBlob() },
-      ];
-      const entries: { name: string; data: Uint8Array }[] = [];
-      for (const f of files) entries.push({ name: f.name, data: new Uint8Array(await f.blob.arrayBuffer()) });
-      downloadBlob(en ? 'math-exam-bundle.zip' : 'bo-de-ma-tran-dac-ta.zip', zipStore(entries));
-      setMatrixMsg('Đã tải bộ đề gồm đề, ma trận và bảng đặc tả.');
-    } catch (e) {
-      setMatrixMsg(`Chưa tải được bộ đề: ${e instanceof Error ? e.message : String(e)}`);
+    setMatrixMsg('Đang tạo bộ đề gồm đề, ma trận và bảng đặc tả...');
+    const builders = en ? [
+      { name: 'exam-matrix.docx', label: 'exam matrix', make: () => matrixDocxBlob() },
+      { name: 'specification.docx', label: 'specification', make: () => specDocxBlob() },
+      { name: 'math-exam.docx', label: 'exam', make: () => examDocxBlob('de') },
+    ] : [
+      { name: 'ma-tran-de.docx', label: 'ma trận', make: () => matrixDocxBlob() },
+      { name: 'bang-dac-ta.docx', label: 'bảng đặc tả', make: () => specDocxBlob() },
+      { name: 'de-toan.docx', label: 'đề', make: () => examDocxBlob('de') },
+    ];
+    const entries: { name: string; data: Uint8Array }[] = [];
+    const failed: string[] = [];
+    for (const b of builders) {
+      try { entries.push({ name: b.name, data: new Uint8Array(await b.make().arrayBuffer()) }); }
+      catch (e) { failed.push(`${b.label}: ${e instanceof Error ? e.message : String(e)}`); }
     }
+    if (!entries.length) { setMatrixMsg(`Chưa tải được bộ đề: ${failed.join('; ')}`); return; }
+    downloadBlob(en ? 'math-exam-bundle.zip' : 'bo-de-ma-tran-dac-ta.zip', zipStore(entries, 'application/zip'));
+    setMatrixMsg(failed.length ? `Đã tải ${entries.length}/3 file; phần lỗi: ${failed.join('; ')}` : 'Đã tải bộ đề gồm đề, ma trận và bảng đặc tả.');
+  }
+
+  function downloadMatrixOnly() {
+    try { downloadBlob(en ? 'exam-matrix.docx' : 'ma-tran-de.docx', matrixDocxBlob()); setMatrixMsg(en ? 'Exam matrix downloaded.' : 'Đã tải ma trận đề.'); }
+    catch (e) { setMatrixMsg(`Chưa tải được ma trận: ${e instanceof Error ? e.message : String(e)}`); }
+  }
+
+  function downloadSpecOnly() {
+    try { downloadBlob(en ? 'specification.docx' : 'bang-dac-ta.docx', specDocxBlob()); setMatrixMsg(en ? 'Specification downloaded.' : 'Đã tải bảng đặc tả.'); }
+    catch (e) { setMatrixMsg(`Chưa tải được bảng đặc tả: ${e instanceof Error ? e.message : String(e)}`); }
   }
 
   function exportLatex(kind: 'de' | 'dapan' = 'de') {
@@ -3440,7 +3455,7 @@ function baseChapter(chapter: string): string {
             <label>Lớp giao bài<select value={selectedClassId} onChange={(e) => setSelectedClassId(e.target.value)}><option value="">Không gắn lớp</option>{classes.map((c) => <option key={c.id} value={c.id}>{c.name} — lớp {c.grade}</option>)}</select></label>
             <button className="primary" onClick={() => void saveGeneratedAsAssignment(false)} disabled={!generated.length}>Lưu đề</button>
             <button onClick={() => void saveGeneratedAsAssignment(true)} disabled={!generated.length}>Lưu & giao bài</button>
-            <button className="primary" onClick={() => void downloadExamBundle()} disabled={!generated.length}>Tải đề + ma trận + đặc tả</button>
+            <button className="primary" onClick={() => void downloadExamBundle()} disabled={!generated.length}>Tải đề + ma trận + đặc tả</button><button onClick={downloadMatrixOnly}>Tải ma trận</button><button onClick={downloadSpecOnly}>Tải bảng đặc tả</button>
             <button onClick={() => exportDocx('de')} disabled={!generated.length}>Xuất đề DOCX</button>
             <button onClick={() => exportDocx('dapan')} disabled={!generated.length}>Xuất đáp án DOCX</button>
             <button onClick={() => exportPdf('de')} disabled={!generated.length}>Xuất đề PDF</button>
@@ -3602,7 +3617,7 @@ function baseChapter(chapter: string): string {
       {tab === 'print' && !currentTabLockedForFree && (
         <main>
           <div className="no-print filters">
-            <button className="primary" onClick={() => void downloadExamBundle()} disabled={!generated.length}>Tải đề + ma trận + đặc tả</button>
+            <button className="primary" onClick={() => void downloadExamBundle()} disabled={!generated.length}>Tải đề + ma trận + đặc tả</button><button onClick={downloadMatrixOnly}>Tải ma trận</button><button onClick={downloadSpecOnly}>Tải bảng đặc tả</button>
             <button className="primary" onClick={() => exportPdf('de')}>In đề / Xuất PDF</button>
             <button onClick={() => exportPdf('dapan')}>In đáp án / Xuất PDF</button>
             <button onClick={() => exportDocx('de')} disabled={!generated.length}>Xuất đề DOCX</button>
