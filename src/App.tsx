@@ -2501,12 +2501,13 @@ function baseChapter(chapter: string): string {
     return { cells, groups, lessons, dist, totalPts, ptsOf, pct };
   }
 
-  function tableDocxBlob(title: string, rows: string[][]): Blob {
+  function tableDocxBlob(title: string, rows: string[][], extra: { title: string; rows: string[][] }[] = []): Blob {
     const enc = new TextEncoder();
     const run = (text: string, bold = false) => `<w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="20"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
     const para = (text: string, bold = false, align = '') => `<w:p><w:pPr>${align ? `<w:jc w:val="${align}"/>` : ''}<w:spacing w:after="40"/></w:pPr>${run(text, bold)}</w:p>`;
     const cell = (text: string, bold = false) => `<w:tc><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="4"/><w:left w:val="single" w:sz="4"/><w:bottom w:val="single" w:sz="4"/><w:right w:val="single" w:sz="4"/></w:tcBorders></w:tcPr>${para(text, bold)}</w:tc>`;
-    const table = `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>${rows.map((r, i) => `<w:tr>${r.map((c) => cell(c, i === 0)).join('')}</w:tr>`).join('')}</w:tbl>`;
+    const makeTable = (rs: string[][]) => `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr>${rs.map((r, i) => `<w:tr>${r.map((c) => cell(c, i === 0)).join('')}</w:tr>`).join('')}</w:tbl>`;
+    const table = makeTable(rows) + extra.map((e) => para(e.title, true, 'center') + makeTable(e.rows)).join('');
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${para(title, true, 'center')}${para(en ? `Grade ${mGrade} Mathematics · ${examDateTime(true)}` : `Toán lớp ${mGrade} · ${examDateTime()}`, false, 'center')}${table}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>`;
     const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="20"/></w:rPr></w:style></w:styles>`;
     const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
@@ -2515,13 +2516,28 @@ function baseChapter(chapter: string): string {
     return zipStore([{ name: '[Content_Types].xml', data: enc.encode(contentTypes) }, { name: '_rels/.rels', data: enc.encode(rels) }, { name: 'word/document.xml', data: enc.encode(documentXml) }, { name: 'word/styles.xml', data: enc.encode(stylesXml) }, { name: 'word/_rels/document.xml.rels', data: enc.encode(docRels) }]);
   }
 
+  function questionLevelDetailRows(): string[][] {
+    const levelName: Record<string, string> = en ? { NB: 'NB (Knowing)', TH: 'TH (Understanding)', VD: 'VD (Applying)', VDC: 'VDC (Advanced applying)' } : { NB: 'NB (Nhận biết)', TH: 'TH (Thông hiểu)', VD: 'VD (Vận dụng)', VDC: 'VDC (Vận dụng cao)' };
+    const partName: Record<QType, string> = en ? { single: 'Part I. Multiple choice', tf: 'Part II. True/False', short: 'Part III. Short answer', essay: 'Part IV. Free response' } : { single: 'Phần I. Trắc nghiệm nhiều lựa chọn', tf: 'Phần II. Đúng/Sai', short: 'Phần III. Trả lời ngắn', essay: 'Phần IV. Tự luận' };
+    const rows: string[][] = [en ? ['Exam code', 'Part', 'Question', 'Level', 'Lesson', 'Type'] : ['Mã đề', 'Phần', 'Câu', 'Mức độ', 'Bài', 'Dạng']];
+    for (const code of generated) {
+      for (const qt of QTYPES) {
+        code.questions.filter((q) => q.qtype === qt).forEach((q, i) => {
+          rows.push([String(code.code).padStart(2, '0'), partName[qt], `${en ? 'Question' : 'Câu'} ${i + 1}`, levelName[q.level] ?? q.level, en ? lessonEnName(q.lesson || q.chapter) : (lessonTitle(q.lesson || q.chapter) || q.lesson || q.chapter), q.dang || '']);
+        });
+      }
+    }
+    if (rows.length === 1) rows.push([en ? 'Generate exam codes first to list each question level.' : 'Hãy sinh mã đề trước để liệt kê mức độ từng câu.', '', '', '', '', '']);
+    return rows;
+  }
+
   function matrixDocxBlob(): Blob {
     const { cells, groups, lessons, dist, totalPts, ptsOf, pct } = matrixExportData();
     const rows: string[][] = [en ? ['No.', 'Chapter/Topic', 'Content/Unit', 'Knowing', 'Understanding', 'Applying', 'Total questions', 'Score %'] : ['TT', 'Chương/chủ đề', 'Nội dung/đơn vị kiến thức', 'Biết', 'Hiểu', 'VD', 'Tổng câu', 'Tỉ lệ % điểm']];
     lessons.forEach((l, i) => { const lp = QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + ptsOf(i, q, g.key), 0), 0); rows.push([String(i + 1), en ? lessonEnName(l.name) : (baseChapter(l.name) || l.name), en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), ...groups.map((g) => String(QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0), 0) || '')), String(QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + (dist[i][`${q}|${g.key}`] ?? 0), 0), 0)), pct(lp)]); });
     rows.push(['', '', en ? 'Total questions' : 'Tổng số câu', ...groups.map((g) => String(g.levels.reduce((a, l) => a + levelNeed[l], 0))), String(QTYPES.reduce((a, q) => a + partNeed[q], 0)), '100%']);
     rows.push(['', '', en ? 'Total score' : 'Tổng số điểm', ...groups.map((g) => fmtPts(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0), en)), fmtPts(totalPts, en), '']);
-    return tableDocxBlob(en ? 'EXAM MATRIX' : 'MA TRẬN ĐỀ KIỂM TRA', rows);
+    return tableDocxBlob(en ? 'EXAM MATRIX' : 'MA TRẬN ĐỀ KIỂM TRA', rows, [{ title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
   }
 
   function specDocxBlob(): Blob {
@@ -2530,7 +2546,7 @@ function baseChapter(chapter: string): string {
     const yeuCau: Record<string, string> = en ? { B: 'Knowing: recognize the basic concepts, definitions and properties of the content.', H: 'Understanding: understand and directly apply knowledge and properties to familiar problems.', VD: 'Applying: apply knowledge to solve problems, including real-life problems.' } : { B: 'Nhận biết: nhận biết được các khái niệm, định nghĩa, tính chất cơ bản của nội dung.', H: 'Thông hiểu: hiểu và áp dụng trực tiếp kiến thức, tính chất vào bài toán quen thuộc.', VD: 'Vận dụng: vận dụng kiến thức để giải quyết bài toán, kể cả bài toán thực tiễn.' };
     const rows: string[][] = [en ? ['No.', 'Chapter/Topic', 'Content', 'Assessment level', 'Knowing', 'Understanding', 'Applying'] : ['STT', 'Chương/chủ đề', 'Nội dung', 'Mức độ kiểm tra, đánh giá', 'Nhận biết', 'Thông hiểu', 'Vận dụng']];
     lessons.forEach((l, i) => rows.push([String(i + 1), en ? lessonEnName(l.name) : (baseChapter(l.name) || l.name), en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join(' '), ...groups.map((g) => QTYPES.filter((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0).map((q) => `${dist[i][`${q}|${g.key}`]}${codeOf[q]}`).join(' '))]));
-    return tableDocxBlob(en ? 'EXAM SPECIFICATION' : 'BẢNG ĐẶC TẢ ĐỀ KIỂM TRA', rows);
+    return tableDocxBlob(en ? 'EXAM SPECIFICATION' : 'BẢNG ĐẶC TẢ ĐỀ KIỂM TRA', rows, [{ title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
   }
 
   async function downloadExamBundle() {
@@ -3449,6 +3465,11 @@ function baseChapter(chapter: string): string {
             </thead><tbody>
               {chapters.map((ch, ci) => ch.idx.map((i, ri) => (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}>{ci + 1}</td>}{ri === 0 && <td rowSpan={ch.idx.length}>{en ? lessonEnName(ch.name) : ch.name}</td>}<td>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</td><td>{groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join(' ')}</td>{groups.map((g) => <td key={g.key}>{QTYPES.filter((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0).map((q) => `${dist[i][`${q}|${g.key}`]}${codeOf[q]}`).join(' ')}</td>)}</tr>)))}
             </tbody></table></div>
+            {generated.length > 0 && (<>
+            <h3>{en ? 'Question levels by exam code' : 'Mức độ từng câu theo mã đề'}</h3>
+            <div style={{ overflowX: 'auto' }}><table><thead><tr>{questionLevelDetailRows()[0].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{questionLevelDetailRows().slice(1).map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{j === 3 ? <strong>{c}</strong> : c}</td>)}</tr>)}</tbody></table></div>
+            </>)}
           </>); })()}
           <div className="filters">
             <label>Tên đề<input value={examTitle} onChange={(e) => setExamTitle(e.target.value)} /></label>
@@ -3565,7 +3586,7 @@ function baseChapter(chapter: string): string {
                         <h5>{partLabel[qt]}</h5>
                         {qs.map((q, i) => (
                           <article className="question" key={q.id}>
-                            <p><strong>{en ? 'Question' : 'Câu'} {i + 1}.</strong> <MathText text={stripSourcePrefix(q.content)} /></p>
+                            <p><strong>{en ? 'Question' : 'Câu'} {i + 1}.</strong> <span className="level-badge">{en ? 'Level' : 'Mức'} {q.level}</span> <MathText text={stripSourcePrefix(q.content)} /></p>
                             {q.image_url ? <img className="figure" src={q.image_url} alt="Hình minh họa" /> : <AutoFigure content={q.content} />}
                             {q.options?.length > 0 && <div className={`options-grid cols-${q.qtype === 'tf' ? 1 : optionLayout(q.options)}`}>{q.options.map((op, oi) => <span key={oi}><strong>{q.qtype === 'tf' ? `${'abcd'[oi] ?? oi + 1})` : `${'ABCD'[oi] ?? oi + 1}.`}</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
                           </article>
@@ -3595,6 +3616,15 @@ function baseChapter(chapter: string): string {
                           <td>{[...new Set(r.qs.map((q) => `${q.dang} (${bhvOf(q.level)})`))].join('; ')}</td>
                           <td>{QTYPES.flatMap((p) => ['Biết', 'Hiểu', 'VD'].map((g) => { const n = cnt(r.qs, p, g); return n ? `${n}${partCode[p]}-${en ? ({ 'Biết': 'Knowing', 'Hiểu': 'Understanding', 'VD': 'Applying' } as Record<string, string>)[g] : g}` : ''; })).filter(Boolean).join(', ')}</td></tr>
                       ))}
+                    </tbody>
+                  </table></div>
+                  <h4>{en ? `Question levels — Code ${String(code.code).padStart(2, '0')}` : `Mức độ từng câu — Mã ${String(code.code).padStart(2, '0')}`}</h4>
+                  <div className="tablewrap"><table className="matrix-table">
+                    <thead><tr><th>{en ? 'Part' : 'Phần'}</th><th>{en ? 'Question' : 'Câu'}</th><th>{en ? 'Level' : 'Mức độ'}</th><th>{en ? 'Lesson' : 'Bài'}</th><th>{en ? 'Type' : 'Dạng'}</th></tr></thead>
+                    <tbody>
+                      {QTYPES.flatMap((qt) => code.questions.filter((q) => q.qtype === qt).map((q, i) => (
+                        <tr key={q.id}><td>{partLabel[qt]}</td><td>{en ? 'Question' : 'Câu'} {i + 1}</td><td><strong>{q.level}</strong></td><td>{en ? lessonEnName(q.lesson || q.chapter) : (lessonTitle(q.lesson || q.chapter) || q.lesson || q.chapter)}</td><td>{q.dang}</td></tr>
+                      )))}
                     </tbody>
                   </table></div>
                 </section>
@@ -3640,7 +3670,7 @@ function baseChapter(chapter: string): string {
                     <h3>{partLabelOf(qt)}</h3>
                     {qs.map((q, i) => (
                       <article className="question" key={q.id}>
-                        <p><strong>{en ? 'Question' : 'Câu'} {i + 1}.</strong> <MathText text={stripSourcePrefix(q.content)} /></p>
+                        <p><strong>{en ? 'Question' : 'Câu'} {i + 1}.</strong> <span className="level-badge">{en ? 'Level' : 'Mức'} {q.level}</span> <MathText text={stripSourcePrefix(q.content)} /></p>
                         {q.image_url ? <img className="figure" src={q.image_url} alt="Hình minh họa" /> : <AutoFigure content={q.content} />}
                         {q.options?.length > 0 && <div className={`options-grid cols-${q.qtype === 'tf' ? 1 : optionLayout(q.options)}`}>{q.options.map((op, oi) => <span key={oi}><strong>{q.qtype === 'tf' ? `${'abcd'[oi] ?? oi + 1})` : `${'ABCD'[oi] ?? oi + 1}.`}</strong> <MathText text={stripOptionPrefix(op)} /></span>)}</div>}
                         {showAnswers && <div className="answer"><p><strong>{en ? 'Answer' : 'Đáp án'}:</strong> <MathText text={q.correct} /></p>{q.explanation && <p><strong>{en ? 'Solution' : 'Lời giải'}:</strong> <MathText text={q.explanation} /></p>}</div>}
