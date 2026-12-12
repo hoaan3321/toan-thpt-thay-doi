@@ -2531,22 +2531,66 @@ function baseChapter(chapter: string): string {
     return rows;
   }
 
+  // Mẫu chuẩn (file thầy gửi 2026-12-12): cột DT1/DT2/DT3/Tự luận, mỗi dạng chia Biết/Hiểu/VD;
+  // ô ma trận ghi mã câu (C1, C2a...) để thấy rõ câu nào ở mức nào; cuối bảng có
+  // Tổng số lệnh hỏi / Tổng điểm / Tỉ lệ % và ghi chú điểm từng dạng.
+  function dtHeaders(): string[][] {
+    const dt = en ? ['DT1 (Multiple choice)', 'DT2 (True/False)', 'DT3 (Short answer)', 'Free response'] : ['DT1', 'DT2', 'DT3', 'Tự luận'];
+    const lv = en ? ['Knowing', 'Understanding', 'Applying'] : ['Biết', 'Hiểu', 'VD'];
+    return [
+      [en ? 'No.' : 'TT', en ? 'Chapter/Topic' : 'Chương/Chủ đề', en ? 'Content' : 'Nội dung', ...dt.flatMap((d) => [d, '', '']), en ? 'Total' : 'Tổng', '', '', en ? 'Score %' : 'Tỉ lệ %'],
+      ['', '', '', ...QTYPES.flatMap(() => lv), ...lv, ''],
+    ];
+  }
+
+  function codesInCell(lessonName: string, qt: QType, groupKey: string): string {
+    const code = generated[0];
+    if (!code) return '';
+    const levels = groupKey === 'B' ? ['NB'] : groupKey === 'H' ? ['TH'] : ['VD', 'VDC'];
+    const out: string[] = [];
+    code.questions.filter((q) => q.qtype === qt).forEach((q, i) => {
+      const qLesson = lessonTitle(q.lesson || q.chapter) || q.lesson || q.chapter;
+      const lName = lessonTitle(lessonName) || lessonName;
+      if (qLesson === lName && levels.includes(q.level)) out.push(qt === 'tf' ? `C${i + 1}a-d` : `C${i + 1}`);
+    });
+    return out.join(' ');
+  }
+
   function matrixDocxBlob(): Blob {
     const { cells, groups, lessons, dist, totalPts, ptsOf, pct } = matrixExportData();
-    const rows: string[][] = [en ? ['No.', 'Chapter/Topic', 'Content/Unit', 'Knowing', 'Understanding', 'Applying', 'Total questions', 'Score %'] : ['TT', 'Chương/chủ đề', 'Nội dung/đơn vị kiến thức', 'Biết', 'Hiểu', 'VD', 'Tổng câu', 'Tỉ lệ % điểm']];
-    lessons.forEach((l, i) => { const lp = QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + ptsOf(i, q, g.key), 0), 0); rows.push([String(i + 1), en ? lessonEnName(l.name) : (baseChapter(l.name) || l.name), en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), ...groups.map((g) => String(QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0), 0) || '')), String(QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + (dist[i][`${q}|${g.key}`] ?? 0), 0), 0)), pct(lp)]); });
-    rows.push(['', '', en ? 'Total questions' : 'Tổng số câu', ...groups.map((g) => String(g.levels.reduce((a, l) => a + levelNeed[l], 0))), String(QTYPES.reduce((a, q) => a + partNeed[q], 0)), '100%']);
-    rows.push(['', '', en ? 'Total score' : 'Tổng số điểm', ...groups.map((g) => fmtPts(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0), en)), fmtPts(totalPts, en), '']);
-    return tableDocxBlob(en ? 'EXAM MATRIX' : 'MA TRẬN ĐỀ KIỂM TRA', rows, [{ title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
+    const rows: string[][] = dtHeaders();
+    lessons.forEach((l, i) => {
+      const lp = QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + ptsOf(i, q, g.key), 0), 0);
+      const cellVals = QTYPES.flatMap((q) => groups.map((g) => generated.length ? codesInCell(l.name, q, g.key) : String(dist[i][`${q}|${g.key}`] || '')));
+      const totals = groups.map((g) => String(QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0), 0) || ''));
+      rows.push([String(i + 1), en ? lessonEnName(l.name) : (baseChapter(l.name) || l.name), en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), ...cellVals, ...totals, pct(lp)]);
+    });
+    const lenhHoi = QTYPES.flatMap((q) => groups.map((g) => String((cells ? g.levels.reduce((a, l) => a + cells[l][q], 0) : 0) * (q === 'tf' ? 4 : 1) || '')));
+    const diem = QTYPES.flatMap((q) => groups.map((g) => fmtPts(partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0, en)));
+    const groupPts = groups.map((g) => QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0));
+    rows.push(['', '', en ? 'Total prompts' : 'Tổng số lệnh hỏi', ...lenhHoi, ...groups.map((g) => String(g.levels.reduce((a, l) => a + levelNeed[l], 0))), '']);
+    rows.push(['', '', en ? 'Total score' : 'Tổng điểm', ...diem, ...groupPts.map((v) => fmtPts(v, en)), fmtPts(totalPts, en)]);
+    rows.push(['', '', en ? 'Percentage' : 'Tỉ lệ %', ...QTYPES.flatMap((q) => [pct(partPoints[q]), '', '']), ...groupPts.map((v) => pct(v)), '100%']);
+    const note = en ? 'Note: DT1 (multiple choice), DT2 (true/false, scored per statement), DT3 (short answer), Free response. Question codes (C1, C2a-d...) show which question sits at each level in the first exam code.' : 'Lưu ý: DT1 (Trắc nghiệm bốn lựa chọn), DT2 (Trắc nghiệm Đúng/Sai, tính điểm theo ý), DT3 (Trắc nghiệm trả lời ngắn), Tự luận. Mã câu (C1, C2a-d...) cho thấy câu nào ở mức nào trong mã đề đầu tiên.';
+    return tableDocxBlob(en ? 'EXAM MATRIX' : 'MA TRẬN ĐỀ KIỂM TRA', rows, [{ title: note, rows: [] }, { title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
   }
 
   function specDocxBlob(): Blob {
-    const { groups, lessons, dist } = matrixExportData();
-    const codeOf: Record<QType, string> = en ? { single: 'MC', tf: 'TF', short: 'SA', essay: 'FR' } : { single: 'TNNLC', tf: 'TNĐS', short: 'TLN', essay: 'TL' };
+    const { cells, groups, lessons, dist } = matrixExportData();
     const yeuCau: Record<string, string> = en ? { B: 'Knowing: recognize the basic concepts, definitions and properties of the content.', H: 'Understanding: understand and directly apply knowledge and properties to familiar problems.', VD: 'Applying: apply knowledge to solve problems, including real-life problems.' } : { B: 'Nhận biết: nhận biết được các khái niệm, định nghĩa, tính chất cơ bản của nội dung.', H: 'Thông hiểu: hiểu và áp dụng trực tiếp kiến thức, tính chất vào bài toán quen thuộc.', VD: 'Vận dụng: vận dụng kiến thức để giải quyết bài toán, kể cả bài toán thực tiễn.' };
-    const rows: string[][] = [en ? ['No.', 'Chapter/Topic', 'Content', 'Assessment level', 'Knowing', 'Understanding', 'Applying'] : ['STT', 'Chương/chủ đề', 'Nội dung', 'Mức độ kiểm tra, đánh giá', 'Nhận biết', 'Thông hiểu', 'Vận dụng']];
-    lessons.forEach((l, i) => rows.push([String(i + 1), en ? lessonEnName(l.name) : (baseChapter(l.name) || l.name), en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join(' '), ...groups.map((g) => QTYPES.filter((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0).map((q) => `${dist[i][`${q}|${g.key}`]}${codeOf[q]}`).join(' '))]));
-    return tableDocxBlob(en ? 'EXAM SPECIFICATION' : 'BẢNG ĐẶC TẢ ĐỀ KIỂM TRA', rows, [{ title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
+    const dt = en ? ['DT1', 'DT2', 'DT3', 'Free response'] : ['DT1', 'DT2', 'DT3', 'Tự luận'];
+    const lv = en ? ['Knowing', 'Understanding', 'Applying'] : ['Biết', 'Hiểu', 'VD'];
+    const rows: string[][] = [
+      [en ? 'No.' : 'TT', en ? 'Chapter/Topic' : 'Chương/Chủ đề', en ? 'Content' : 'Nội dung', en ? 'Learning outcomes' : 'Yêu cầu cần đạt', ...dt.flatMap((d) => [d, '', ''])],
+      ['', '', '', en ? 'Questions by level' : 'Số câu hỏi ở các mức độ đánh giá', ...QTYPES.flatMap(() => lv)],
+    ];
+    lessons.forEach((l, i) => rows.push([String(i + 1), en ? lessonEnName(l.name) : (baseChapter(l.name) || l.name), en ? lessonEnName(l.name) : (lessonTitle(l.name) || l.name), groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join(' '), ...QTYPES.flatMap((q) => groups.map((g) => String(dist[i][`${q}|${g.key}`] || '')))]));
+    const lenhHoi = QTYPES.flatMap((q) => groups.map((g) => String((cells ? g.levels.reduce((a, l) => a + cells[l][q], 0) : 0) * (q === 'tf' ? 4 : 1) || '')));
+    const diem = QTYPES.flatMap((q) => groups.map((g) => fmtPts(partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0, en)));
+    rows.push(['', '', '', en ? 'Total prompts' : 'Tổng số lệnh hỏi', ...lenhHoi]);
+    rows.push(['', '', '', en ? 'Total score' : 'Tổng điểm', ...diem]);
+    rows.push(['', '', '', en ? 'Percentage' : 'Tỉ lệ %', ...QTYPES.flatMap((q) => [matrixExportData().pct(partPoints[q]), '', ''])]);
+    return tableDocxBlob(en ? 'EXAM SPECIFICATION' : 'BẢN ĐẶC TẢ MA TRẬN ĐỀ KIỂM TRA', rows, [{ title: en ? 'QUESTION LEVELS BY EXAM CODE' : 'MỨC ĐỘ TỪNG CÂU THEO MÃ ĐỀ', rows: questionLevelDetailRows() }]);
   }
 
   async function downloadExamBundle() {
@@ -3434,7 +3478,7 @@ function baseChapter(chapter: string): string {
           {examLang === 'en' && <p className="muted">Đề tiếng Anh lấy từ kho Toán tiếng Anh theo đúng ma trận mức × phần; thầy in hoặc xuất file trực tiếp ở mục In đề.</p>}
           {(() => { const cap = {} as Record<Level, Record<QType, number>>; for (const l of LEVELS) { cap[l] = {} as Record<QType, number>; for (const q of QTYPES) cap[l][q] = 999; } const cells = manualLevels ? solveCellsForLevels(levelNeed, partNeed, partPoints, cap) : (solveTargetCells(partNeed, partPoints, cap) ?? buildCellCounts(levelNeed, partNeed, cap));
             const groups: { key: string; label: string; levels: Level[] }[] = [{ key: 'B', label: en ? 'Knowing' : 'Biết', levels: ['NB'] }, { key: 'H', label: en ? 'Understanding' : 'Hiểu', levels: ['TH'] }, { key: 'VD', label: en ? 'Applying' : 'VD', levels: ['VD', 'VDC'] }];
-            const partGroup: Record<QType, string> = en ? { single: 'Multiple choice', tf: 'True/False', short: 'Short answer', essay: 'Free response' } : { single: 'TNKQ nhiều lựa chọn', tf: 'TNKQ đúng - sai', short: 'TNKQ trả lời ngắn', essay: 'Tự luận' };
+            const partGroup: Record<QType, string> = en ? { single: 'DT1', tf: 'DT2', short: 'DT3', essay: 'Free response' } : { single: 'DT1', tf: 'DT2', short: 'DT3', essay: 'Tự luận' };
             const codeOf: Record<QType, string> = en ? { single: 'MC', tf: 'TF', short: 'SA', essay: 'FR' } : { single: 'TNNLC', tf: 'TNĐS', short: 'TLN', essay: 'TL' };
             const yeuCau: Record<string, string> = en ? { B: 'Knowing: recognize the basic concepts, definitions and properties of the content.', H: 'Understanding: understand and directly apply knowledge and properties to familiar problems.', VD: 'Applying: apply knowledge to solve problems, including real-life problems.' } : { B: 'Nhận biết: nhận biết được các khái niệm, định nghĩa, tính chất cơ bản của nội dung.', H: 'Thông hiểu: hiểu và áp dụng trực tiếp kiến thức, tính chất vào bài toán quen thuộc.', VD: 'Vận dụng: vận dụng kiến thức để giải quyết bài toán, kể cả bài toán thực tiễn.' };
             const lessonsAll = scopeLessons.filter((l) => scopeMode === 'all' ? (semester === 'all' || semesterOfLesson(l.name, mGrade) === semester || semesterOfLesson(l.name, mGrade) === 'all') : (scopeMode === 'chapter' ? (selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)) : selectedLessons.includes(l.name)));
@@ -3449,21 +3493,22 @@ function baseChapter(chapter: string): string {
             return (<>
             <h3>{en ? 'Exam matrix' : 'Ma trận đề'}</h3>
             <div style={{ overflowX: 'auto' }}><table><thead>
-              <tr><th rowSpan={3}>{en ? 'No.' : 'TT'}</th><th rowSpan={3}>{en ? 'Chapter/Topic' : 'Chương/chủ đề'}</th><th rowSpan={3}>{en ? 'Content/Unit' : 'Nội dung/đơn vị kiến thức'}</th><th colSpan={12}>{en ? 'Assessment level' : 'Mức độ đánh giá'}</th><th colSpan={3}>{en ? 'Total' : 'Tổng'}</th><th rowSpan={3}>{en ? 'Score %' : 'Tỉ lệ % điểm'}</th></tr>
+              <tr><th rowSpan={3}>{en ? 'No.' : 'TT'}</th><th rowSpan={3}>{en ? 'Chapter/Topic' : 'Chương/chủ đề'}</th><th rowSpan={3}>{en ? 'Content' : 'Nội dung'}</th><th colSpan={12}>{en ? 'Assessment level' : 'Mức độ đánh giá'}</th><th colSpan={3}>{en ? 'Total' : 'Tổng'}</th><th rowSpan={3}>{en ? 'Score %' : 'Tỉ lệ % điểm'}</th></tr>
               <tr>{QTYPES.map((q) => <th key={q} colSpan={3}>{partGroup[q]}</th>)}<th colSpan={3}></th></tr>
               <tr>{QTYPES.flatMap((q) => groups.map((g) => <th key={`${q}${g.key}`}>{g.label}</th>))}{groups.map((g) => <th key={g.key}>{g.label}</th>)}</tr>
             </thead><tbody>
-              {chapters.map((ch, ci) => ch.idx.map((i, ri) => { const lp = QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + ptsOf(i, q, g.key), 0), 0); return (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}>{ci + 1}</td>}{ri === 0 && <td rowSpan={ch.idx.length}>{en ? lessonEnName(ch.name) : ch.name}</td>}<td>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</td>{QTYPES.flatMap((q) => groups.map((g) => <td key={`${q}${g.key}`}>{dist[i][`${q}|${g.key}`] || ''}</td>))}{groups.map((g) => <td key={g.key}><strong>{QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0), 0) || ''}</strong></td>)}<td>{pct(lp)}</td></tr>); }))}
-              <tr><td colSpan={3}><strong>{en ? 'Total questions' : 'Tổng số câu'}</strong></td>{QTYPES.flatMap((q) => groups.map((g) => <td key={`${q}${g.key}`}>{cells ? g.levels.reduce((a, l) => a + cells[l][q], 0) : 0}</td>))}{groups.map((g) => <td key={g.key}><strong>{g.levels.reduce((a, l) => a + levelNeed[l], 0)}</strong></td>)}<td><strong>100%</strong></td></tr>
+              {chapters.map((ch, ci) => ch.idx.map((i, ri) => { const lp = QTYPES.reduce((a, q) => a + groups.reduce((b, g) => b + ptsOf(i, q, g.key), 0), 0); return (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}>{ci + 1}</td>}{ri === 0 && <td rowSpan={ch.idx.length}>{en ? lessonEnName(ch.name) : ch.name}</td>}<td>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</td>{QTYPES.flatMap((q) => groups.map((g) => <td key={`${q}${g.key}`}>{generated.length ? codesInCell(lessons[i].name, q, g.key) : (dist[i][`${q}|${g.key}`] || '')}</td>))}{groups.map((g) => <td key={g.key}><strong>{QTYPES.reduce((a, q) => a + (dist[i][`${q}|${g.key}`] ?? 0), 0) || ''}</strong></td>)}<td>{pct(lp)}</td></tr>); }))}
+              <tr><td colSpan={3}><strong>{en ? 'Total prompts' : 'Tổng số lệnh hỏi'}</strong></td>{QTYPES.flatMap((q) => groups.map((g) => <td key={`${q}${g.key}`}>{cells ? g.levels.reduce((a, l) => a + cells[l][q], 0) : 0}</td>))}{groups.map((g) => <td key={g.key}><strong>{g.levels.reduce((a, l) => a + levelNeed[l], 0)}</strong></td>)}<td><strong>100%</strong></td></tr>
               <tr><td colSpan={3}><strong>{en ? 'Total score' : 'Tổng số điểm'}</strong></td>{QTYPES.map((q) => <td key={q} colSpan={3}>{fmtPts(partPoints[q], en)}</td>)}{groups.map((g) => <td key={g.key}>{fmtPts(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0), en)}</td>)}<td>{fmtPts(totalPts, en)}</td></tr>
               <tr><td colSpan={3}><strong>{en ? 'Percentage' : 'Tỉ lệ %'}</strong></td>{QTYPES.map((q) => <td key={q} colSpan={3}>{pct(partPoints[q])}</td>)}{groups.map((g) => <td key={g.key}>{pct(QTYPES.reduce((a, q) => a + (partNeed[q] > 0 && cells ? g.levels.reduce((b, l) => b + cells[l][q], 0) * (partPoints[q] / partNeed[q]) : 0), 0))}</td>)}<td>100%</td></tr>
             </tbody></table></div>
-            <h3>{en ? 'Exam specification' : 'Bảng đặc tả'}</h3>
+            <h3>{en ? 'Exam specification' : 'Bản đặc tả ma trận đề kiểm tra'}</h3>
             <div style={{ overflowX: 'auto' }}><table><thead>
-              <tr><th rowSpan={2}>{en ? 'No.' : 'STT'}</th><th rowSpan={2}>{en ? 'Chapter/Topic' : 'Chương/chủ đề'}</th><th rowSpan={2}>{en ? 'Content' : 'Nội dung'}</th><th rowSpan={2}>{en ? 'Assessment level' : 'Mức độ kiểm tra, đánh giá'}</th><th colSpan={3}>{en ? 'Questions by cognitive level' : 'Số câu hỏi theo mức độ nhận thức'}</th></tr>
-              <tr><th>{en ? 'Knowing' : 'Nhận biết'}</th><th>{en ? 'Understanding' : 'Thông hiểu'}</th><th>{en ? 'Applying' : 'Vận dụng'}</th></tr>
+              <tr><th rowSpan={2}>{en ? 'No.' : 'TT'}</th><th rowSpan={2}>{en ? 'Chapter/Topic' : 'Chương/Chủ đề'}</th><th rowSpan={2}>{en ? 'Content' : 'Nội dung'}</th><th rowSpan={2}>{en ? 'Learning outcomes' : 'Yêu cầu cần đạt'}</th><th colSpan={12}>{en ? 'Questions by level' : 'Số câu hỏi ở các mức độ đánh giá'}</th></tr>
+              <tr>{QTYPES.map((q) => <th key={q} colSpan={3}>{partGroup[q]}</th>)}</tr>
+              <tr><th colSpan={4}></th>{QTYPES.flatMap((q) => groups.map((g) => <th key={`${q}${g.key}`}>{g.label}</th>))}</tr>
             </thead><tbody>
-              {chapters.map((ch, ci) => ch.idx.map((i, ri) => (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}>{ci + 1}</td>}{ri === 0 && <td rowSpan={ch.idx.length}>{en ? lessonEnName(ch.name) : ch.name}</td>}<td>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</td><td>{groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join(' ')}</td>{groups.map((g) => <td key={g.key}>{QTYPES.filter((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0).map((q) => `${dist[i][`${q}|${g.key}`]}${codeOf[q]}`).join(' ')}</td>)}</tr>)))}
+              {chapters.map((ch, ci) => ch.idx.map((i, ri) => (<tr key={i}>{ri === 0 && <td rowSpan={ch.idx.length}>{ci + 1}</td>}{ri === 0 && <td rowSpan={ch.idx.length}>{en ? lessonEnName(ch.name) : ch.name}</td>}<td>{en ? lessonEnName(lessons[i].name) : (lessonTitle(lessons[i].name) || lessons[i].name)}</td><td>{groups.filter((g) => QTYPES.some((q) => (dist[i][`${q}|${g.key}`] ?? 0) > 0)).map((g) => yeuCau[g.key]).join(' ')}</td>{QTYPES.flatMap((q) => groups.map((g) => <td key={`${q}${g.key}`}>{dist[i][`${q}|${g.key}`] || ''}</td>))}</tr>)))}
             </tbody></table></div>
             {generated.length > 0 && (<>
             <h3>{en ? 'Question levels by exam code' : 'Mức độ từng câu theo mã đề'}</h3>
@@ -3596,18 +3641,18 @@ function baseChapter(chapter: string): string {
                   })}
                   <h4>{en ? `Exam matrix (Code ${String(code.code).padStart(2, '0')})` : `Ma trận đề (Mã ${String(code.code).padStart(2, '0')})`}</h4>
                   <div className="tablewrap"><table className="matrix-table">
-                    <thead><tr><th>{en ? 'No.' : 'TT'}</th><th>{en ? 'Chapter/Topic' : 'Chương/chủ đề'}</th><th>{en ? 'Content/Unit' : 'Nội dung/đơn vị kiến thức'}</th>{QTYPES.map((p) => <th key={p} colSpan={3}>{partLabel[p]}</th>)}<th>{en ? 'Score' : 'Tổng điểm'}</th><th>{en ? '%' : 'Tỉ lệ %'}</th></tr>
+                    <thead><tr><th>{en ? 'No.' : 'TT'}</th><th>{en ? 'Chapter/Topic' : 'Chương/chủ đề'}</th><th>{en ? 'Content/Unit' : 'Nội dung/đơn vị kiến thức'}</th>{QTYPES.map((p) => <th key={p} colSpan={3}>{p === 'essay' ? (en ? 'Free response' : 'Tự luận') : `DT${QTYPES.indexOf(p) + 1}`}</th>)}<th>{en ? 'Score' : 'Tổng điểm'}</th><th>{en ? '%' : 'Tỉ lệ %'}</th></tr>
                     <tr><th colSpan={3}></th>{QTYPES.map((p) => <Fragment key={p}><th>{en ? 'Knowing' : 'Biết'}</th><th>{en ? 'Understanding' : 'Hiểu'}</th><th>{en ? 'Applying' : 'VD'}</th></Fragment>)}<th></th><th></th></tr></thead>
                     <tbody>
                       {rows.map((r, i) => (
                         <tr key={r.lesson}><td>{i + 1}</td><td>{en ? lessonEnName(r.lesson) : r.chapter}</td><td>{en ? lessonEnName(r.lesson) : r.lesson}</td>
-                          {QTYPES.map((p) => <Fragment key={p}><td>{cnt(r.qs, p, 'Biết') || ''}</td><td>{cnt(r.qs, p, 'Hiểu') || ''}</td><td>{cnt(r.qs, p, 'VD') || ''}</td></Fragment>)}
+                          {QTYPES.map((p) => <Fragment key={p}>{['Biết', 'Hiểu', 'VD'].map((g) => <td key={g}>{code.questions.filter((q) => q.qtype === p).map((q, qi) => ({ q, qi })).filter(({ q }) => r.qs.includes(q) && bhvOf(q.level) === g).map(({ qi }) => p === 'tf' ? `C${qi + 1}a-d` : `C${qi + 1}`).join(' ')}</td>)}</Fragment>)}
                           <td>{fmtPts(pts(r.qs), en)}</td><td>{totalPts > 0 ? `${((pts(r.qs) / totalPts) * 100).toFixed(1).replace('.', en ? '.' : ',')}%` : ''}</td></tr>
                       ))}
-                      <tr><td colSpan={3}><strong>{en ? 'Total questions' : 'Tổng số câu'}</strong></td>{QTYPES.map((p) => <Fragment key={p}><td>{cnt(code.questions, p, 'Biết') || ''}</td><td>{cnt(code.questions, p, 'Hiểu') || ''}</td><td>{cnt(code.questions, p, 'VD') || ''}</td></Fragment>)}<td><strong>{fmtPts(totalPts, en)}</strong></td><td><strong>100%</strong></td></tr>
+                      <tr><td colSpan={3}><strong>{en ? 'Total prompts' : 'Tổng số lệnh hỏi'}</strong></td>{QTYPES.map((p) => <Fragment key={p}><td>{cnt(code.questions, p, 'Biết') || ''}</td><td>{cnt(code.questions, p, 'Hiểu') || ''}</td><td>{cnt(code.questions, p, 'VD') || ''}</td></Fragment>)}<td><strong>{fmtPts(totalPts, en)}</strong></td><td><strong>100%</strong></td></tr>
                     </tbody>
                   </table></div>
-                  <h4>{en ? 'Exam specification' : 'Bảng đặc tả'}</h4>
+                  <h4>{en ? 'Exam specification' : 'Bản đặc tả ma trận đề kiểm tra'}</h4>
                   <div className="tablewrap"><table className="matrix-table">
                     <thead><tr><th>{en ? 'No.' : 'STT'}</th><th>{en ? 'Chapter/Topic' : 'Chương/chủ đề'}</th><th>{en ? 'Content/Unit' : 'Nội dung/đơn vị kiến thức'}</th><th>{en ? 'Assessment level' : 'Mức độ kiểm tra, đánh giá'}</th><th>{en ? 'Questions by cognitive level' : 'Số câu hỏi theo mức độ nhận thức'}</th></tr></thead>
                     <tbody>
