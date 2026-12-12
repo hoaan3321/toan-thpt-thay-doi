@@ -1068,6 +1068,7 @@ export default function App() {
   const canUseMuseAi = Boolean(isAdmin || profile?.muse_ai_access || museTokenBalance > 0);
   const museDailyLimit = profile?.muse_daily_limit ?? 20;
   const filteredExams = exams.filter((ex) => {
+    if (!levelGrades.includes(ex.grade)) return false;
     const q = examSearch.trim().toLowerCase();
     if (!q) return true;
     return `${ex.title} ${ex.scope_lesson || ''} ${ex.scope_chapter || ''} ${ex.grade}`.toLowerCase().includes(q);
@@ -2656,7 +2657,7 @@ function baseChapter(chapter: string): string {
   }
 
   useEffect(() => { void loadOverview(); }, []);
-  useEffect(() => { if (tab === 'bank' && hasFull) void loadBank(0); }, [tab, hasFull]);
+  useEffect(() => { if (tab === 'bank' && hasFull) void loadBank(0); }, [tab, hasFull, grade, schoolLevel]);
   useEffect(() => { if (tab === 'theory') void loadTheory(); }, [tab, theoryGrade]);
   useEffect(() => { if (tab === 'english' && hasEnglish && englishMode === 'problems') { setEnglishPage(0); void loadEnglish(0); } }, [tab, englishParams, hasEnglish, englishMode]);
   useEffect(() => { if (tab === 'english' && hasEnglish && englishMode === 'vocab') { setVocabPage(0); void loadVocab(0); } }, [tab, hasEnglish, englishMode, englishGrade, englishLesson, englishSearch]);
@@ -3047,7 +3048,7 @@ function baseChapter(chapter: string): string {
           <p>{TAB_META[tab].desc}</p>
         </section>
         <div className="level-tabs no-print" role="tablist" aria-label="Cấp học">
-          {SCHOOL_LEVELS.map((l) => <button key={l.key} role="tab" aria-selected={schoolLevel === l.key} className={schoolLevel === l.key ? 'active' : ''} onClick={() => { setSchoolLevel(l.key); const g0 = l.grades[0]; setGrade(g0); setMGrade(g0); setPracticeGrade(String(g0)); setGameGrade(g0); setTheoryGrade(g0); setEnglishGrade('all'); setBankLesson(''); setPage(0); setMChapter(''); setMLesson(''); setSelectedChapters([]); setSelectedLessons([]); setExcludedLessons([]); }}>{l.label}</button>)}
+          {SCHOOL_LEVELS.map((l) => <button key={l.key} role="tab" aria-selected={schoolLevel === l.key} className={schoolLevel === l.key ? 'active' : ''} onClick={() => { setSchoolLevel(l.key); const g0 = l.grades[0]; setGrade(g0); setMGrade(g0); setPracticeGrade(String(g0)); setGameGrade(g0); setTheoryGrade(g0); setEnglishGrade('all'); setBankLesson(''); setChapter(''); setDang(''); setSearch(''); setLevel(''); setQtype(''); setPage(0); setMChapter(''); setMLesson(''); setSelectedChapters([]); setSelectedLessons([]); setExcludedLessons([]); }}>{l.label}</button>)}
         </div>
         </>
       )}
@@ -3485,7 +3486,7 @@ function baseChapter(chapter: string): string {
             {!session && <p className="muted">Đăng nhập giáo viên để lưu và xem các đề đã tạo.</p>}
             {session && exams.length === 0 && <p className="muted">Chưa có đề nào được lưu. Sinh mã đề rồi bấm “Lưu đề” nhé.</p>}
             {session && exams.length > 0 && <div className="filters"><label>Tìm đề đã lưu<input value={examSearch} onChange={(e) => setExamSearch(e.target.value)} placeholder="Nhập tên đề, bài hoặc lớp…" /></label></div>}
-            {session && exams.length > 0 && filteredExams.length === 0 && <p className="muted">Không tìm thấy đề phù hợp.</p>}
+            {session && exams.length > 0 && filteredExams.length === 0 && <p className="muted">Chưa có đề ở cấp đang chọn, hoặc không tìm thấy đề phù hợp.</p>}
             {session && filteredExams.map((ex) => (
               <article className="question" key={ex.id}>
                 <p><strong>{ex.title}</strong> · Lớp {ex.grade} · {(ex.codes ?? []).length} mã đề · {ex.duration_minutes ?? 45} phút</p>
@@ -3509,7 +3510,7 @@ function baseChapter(chapter: string): string {
             {!session && <p className="muted">Đăng nhập giáo viên để xem các đề đã tạo và đã lưu.</p>}
             {session && exams.length === 0 && <p className="muted">Chưa có đề nào. Vào mục Tạo đề theo ma trận để sinh mã đề, đề sẽ tự lưu vào đây.</p>}
             {session && exams.length > 0 && <div className="filters"><label>Tìm đề đã tạo<input value={examSearch} onChange={(e) => setExamSearch(e.target.value)} placeholder="Nhập tên đề, bài hoặc lớp…" /></label></div>}
-            {session && exams.length > 0 && filteredExams.length === 0 && <p className="muted">Không tìm thấy đề phù hợp.</p>}
+            {session && exams.length > 0 && filteredExams.length === 0 && <p className="muted">Chưa có đề ở cấp đang chọn, hoặc không tìm thấy đề phù hợp.</p>}
             {session && filteredExams.map((ex) => (
               <article className="question" key={ex.id}>
                 <p><strong>{ex.title}</strong> · Lớp {ex.grade} · {(ex.codes ?? []).length} mã đề · {ex.duration_minutes ?? 45} phút</p>
