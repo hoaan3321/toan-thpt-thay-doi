@@ -885,6 +885,9 @@ export default function App() {
   const [selectedChapters, setSelectedChapters] = useState<string[]>([]);
   const [selectedLessons, setSelectedLessons] = useState<string[]>([]);
   const [excludedLessons, setExcludedLessons] = useState<string[]>([]);
+  const [dangByLesson, setDangByLesson] = useState<Record<string, { name: string; count: number }[]>>({});
+  const [selectedDangs, setSelectedDangs] = useState<Record<string, string[]>>({});
+  const [dangOpen, setDangOpen] = useState<string>('');
   const [scopeChapters, setScopeChapters] = useState<{ name: string; count: number }[]>([]);
   const [scopeLessons, setScopeLessons] = useState<{ name: string; base: string; count: number }[]>([]);
   const [numCodes, setNumCodes] = useState(4);
@@ -1982,6 +1985,28 @@ function baseChapter(chapter: string): string {
     }
   }
 
+  async function loadDangsForLesson(lessonName: string) {
+    const title = lessonTitle(lessonName) || lessonName;
+    const key = `${mGrade}|${examLang}|${title}`;
+    if (dangByLesson[key]) return;
+    try {
+      const counts = new Map<string, number>();
+      if (examLang === 'en') {
+        const p = eqParams({ grade: mGrade, lesson_vi: title });
+        p.set('select', 'dang_vi'); p.set('limit', '10000');
+        const rows = await supabaseGet<{ dang_vi: string }[]>('english_questions', p, true);
+        rows.forEach((r) => { if (r.dang_vi) counts.set(r.dang_vi, (counts.get(r.dang_vi) ?? 0) + 1); });
+      } else {
+        const p = eqParams({ grade: mGrade, lesson: title });
+        p.set('select', 'dang'); p.set('limit', '10000');
+        const rows = await supabaseGet<{ dang: string }[]>('questions', p);
+        rows.forEach((r) => { if (r.dang) counts.set(r.dang, (counts.get(r.dang) ?? 0) + 1); });
+      }
+      const list = [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+      setDangByLesson((prev) => ({ ...prev, [key]: list }));
+    } catch { /* dạng list is optional */ }
+  }
+
   async function loadScopedPool(): Promise<Question[]> {
     const lessonTitles = scopeMode === 'lesson'
       ? [...new Set(selectedLessons.map((l) => lessonTitle(l)).filter(Boolean))]
@@ -1989,10 +2014,18 @@ function baseChapter(chapter: string): string {
         ? [...new Set(scopeLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).map((l) => lessonTitle(l.name)).filter(Boolean))]
         : semester === 'all' ? [] : [...new Set(scopeLessons.filter((l) => semesterOfLesson(l.name, mGrade) === semester || semesterOfLesson(l.name, mGrade) === 'all').map((l) => lessonTitle(l.name)).filter(Boolean))];
     const cellNeed = (l: Level) => Math.max(300, levelNeed[l] * numCodes * 2);
+    const dangPairs = scopeMode === 'lesson' ? Object.entries(selectedDangs).filter(([title, ds]) => ds.length && lessonTitles.includes(title)) : [];
+    const dangUnion = [...new Set(dangPairs.flatMap(([, ds]) => ds))];
+    const dangOk = (lesson: string, dang: string) => {
+      if (!dangPairs.length) return true;
+      const entry = dangPairs.find(([title]) => title === lesson);
+      return !entry || entry[1].includes(dang);
+    };
     if (examLang === 'en') {
       const cells = await Promise.all(LEVELS.flatMap((l) => QTYPES.map(async (qt) => {
         const p = eqParams({ grade: mGrade, level: l, qtype: qt });
         if (lessonTitles.length) p.set('lesson_vi', `in.(${lessonTitles.map((t) => `"${t.replace(/"/g, '')}"`).join(',')})`);
+        if (dangUnion.length) p.set('dang_vi', `in.(${dangUnion.map((t) => `"${t.replace(/"/g, '')}"`).join(',')})`);
         const total = await supabaseCount('english_questions', p, true);
         const need = Math.min(total, cellNeed(l));
         if (!need) return [] as EnglishQuestion[];
@@ -2000,11 +2033,12 @@ function baseChapter(chapter: string): string {
         p.set('offset', String(total > need ? Math.floor(Math.random() * (total - need)) : 0));
         return supabaseGet<EnglishQuestion[]>('english_questions', p, true);
       })));
-      return cells.flat().map((q) => ({ id: 900000000 + q.id, grade: q.grade, chapter: q.lesson_vi, lesson: q.lesson_vi, dang: q.dang, level: q.level as Level, qtype: q.qtype, content: q.problem, options: q.options ?? [], correct: q.answer, explanation: q.solution_en, points: 0 }));
+      return cells.flat().filter((q) => dangOk(q.lesson_vi, q.dang_vi)).map((q) => ({ id: 900000000 + q.id, grade: q.grade, chapter: q.lesson_vi, lesson: q.lesson_vi, dang: q.dang, level: q.level as Level, qtype: q.qtype, content: q.problem, options: q.options ?? [], correct: q.answer, explanation: q.solution_en, points: 0 }));
     }
     const cells = await Promise.all(LEVELS.flatMap((l) => QTYPES.map(async (qt) => {
       const p = eqParams({ grade: mGrade, level: l, qtype: qt });
       if (lessonTitles.length) p.set('lesson', `in.(${lessonTitles.map((t) => `"${t.replace(/"/g, '')}"`).join(',')})`);
+      if (dangUnion.length) p.set('dang', `in.(${dangUnion.map((t) => `"${t.replace(/"/g, '')}"`).join(',')})`);
       const total = await supabaseCount('questions', p);
       const need = Math.min(total, cellNeed(l));
       if (!need) return [] as Question[];
@@ -2012,7 +2046,7 @@ function baseChapter(chapter: string): string {
       p.set('offset', String(total > need ? Math.floor(Math.random() * (total - need)) : 0));
       return supabaseGet<Question[]>('questions', p);
     })));
-    return cells.flat();
+    return cells.flat().filter((q) => dangOk(q.lesson ?? '', q.dang ?? ''));
   }
 
   async function saveExamCodes(codes: GeneratedCode[], assignNow = false, auto = false): Promise<ExamRecord | null> {
@@ -3386,7 +3420,7 @@ function baseChapter(chapter: string): string {
           <h2>Tạo đề theo ma trận</h2>
           <div className="filters">
             <label>Ngôn ngữ đề<select value={examLang} onChange={(e) => { const v = e.target.value as 'vi' | 'en'; setExamLang(v); if (v === 'en' && (examTitle === 'Đề Toán' || /^Đề Toán lớp/.test(examTitle))) setExamTitle(`Grade ${mGrade} Math Exam`); if (v === 'vi' && /^Grade \d+ Math Exam$/.test(examTitle)) setExamTitle('Đề Toán'); }}><option value="vi">Tiếng Việt</option><option value="en">Tiếng Anh</option></select></label>
-            <div className="grade-pick"><span className="grade-pick-label">Lớp</span><div className="grade-pick-row">{levelGrades.map((g) => <button key={g} type="button" className={mGrade === g ? 'active' : ''} onClick={() => { setMGrade(g); setMChapter(''); setMLesson(''); setSelectedChapters([]); setSelectedLessons([]); setExcludedLessons([]); setLessonSearch(''); }}>{gradeLabel(g)}</button>)}</div></div>
+            <div className="grade-pick"><span className="grade-pick-label">Lớp</span><div className="grade-pick-row">{levelGrades.map((g) => <button key={g} type="button" className={mGrade === g ? 'active' : ''} onClick={() => { setMGrade(g); setMChapter(''); setMLesson(''); setSelectedChapters([]); setSelectedLessons([]); setExcludedLessons([]); setLessonSearch(''); setSelectedDangs({}); setDangOpen(''); }}>{gradeLabel(g)}</button>)}</div></div>
             <section className="scope-panel">
               <div className="scope-head">
                 <strong>Phạm vi kiểm tra</strong>
@@ -3423,6 +3457,30 @@ function baseChapter(chapter: string): string {
                       {shownLessons.map((l) => { const on = selectedLessons.includes(l.name); return (<label key={l.name} className={`lesson-chip ${on ? 'on' : ''}`}><input type="checkbox" checked={on} onChange={(e) => setSelectedLessons(e.target.checked ? [...selectedLessons, l.name] : selectedLessons.filter((x) => x !== l.name))} /><span>{lessonTitle(l.name) || l.name}</span>{l.count > 0 && <small>{l.count.toLocaleString('vi-VN')} câu</small>}</label>); })}
                     </div>
                     {shownLessons.length === 0 && displayLessons.length > 0 && <span className="muted">Không có bài khớp từ khóa.</span>}
+                    {selectedLessons.length > 0 && (<div className="dang-picker">
+                      <p className="scope-summary"><strong>Chọn dạng theo bài</strong> <span className="muted">(không tích dạng nào = lấy tất cả dạng của bài)</span></p>
+                      {displayLessons.filter((l) => selectedLessons.includes(l.name)).map((l) => {
+                        const title = lessonTitle(l.name) || l.name;
+                        const key = `${mGrade}|${examLang}|${title}`;
+                        const dangs = dangByLesson[key];
+                        const chosen = selectedDangs[title] ?? [];
+                        const open = dangOpen === title;
+                        return (<div key={l.name} className="scope-chapter">
+                          <button type="button" className="dang-head" onClick={() => { setDangOpen(open ? '' : title); if (!open) void loadDangsForLesson(l.name); }}>
+                            <span>{open ? '▾' : '▸'} {title}</span>
+                            <small>{chosen.length ? `đã chọn ${chosen.length} dạng` : 'tất cả dạng'}</small>
+                          </button>
+                          {open && (dangs ? (<div className="scope-lessons">
+                            <div className="scope-tools">
+                              <button type="button" onClick={() => setSelectedDangs({ ...selectedDangs, [title]: dangs.map((d) => d.name) })}>Chọn tất cả dạng</button>
+                              <button type="button" onClick={() => { const next = { ...selectedDangs }; delete next[title]; setSelectedDangs(next); }}>Lấy tất cả dạng</button>
+                            </div>
+                            {dangs.map((d) => <label key={d.name}><input type="checkbox" checked={chosen.includes(d.name)} onChange={(e) => setSelectedDangs({ ...selectedDangs, [title]: e.target.checked ? [...chosen, d.name] : chosen.filter((x) => x !== d.name) })} /> {d.name} ({d.count} câu)</label>)}
+                            {dangs.length === 0 && <span className="muted">Bài này chưa có dạng.</span>}
+                          </div>) : <span className="muted">Đang tải dạng…</span>)}
+                        </div>);
+                      })}
+                    </div>)}
                   </>)}
                   {scopeMode === 'chapter' && (<>
                     <div className="scope-tools">
@@ -3792,7 +3850,7 @@ function baseChapter(chapter: string): string {
             {!canTeach && <p className="notice">Tính năng này dành cho giáo viên đã được cấp full tính năng (hoặc đang trong thời hạn full tính năng).</p>}
             <div className="filters">
               <label>Tên lớp<input value={className} onChange={(e) => setClassName(e.target.value)} placeholder="VD: 12A1" /></label>
-              <label>Khối<select value={classGrade} onChange={(e) => setClassGrade(Number(e.target.value))}><option>10</option><option>11</option><option>12</option></select></label>
+              <label>Khối<select value={classGrade} onChange={(e) => setClassGrade(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((g) => <option key={g} value={g}>{gradeLabel(g)}</option>)}</select></label>
             </div>
             <label className="field">Danh sách học sinh, mỗi dòng một tên<textarea value={studentNames} onChange={(e) => setStudentNames(e.target.value)} rows={5} /></label>
             <button className="primary" onClick={() => void createClassAndStudents()}>Tạo lớp</button>
@@ -4105,7 +4163,7 @@ function baseChapter(chapter: string): string {
           <div className="filters">
             <label>ID câu<input value={adminForm.id} onChange={(e) => setAdminForm({ ...adminForm, id: e.target.value })} placeholder="Để trống để thêm mới" /></label>
             <button onClick={() => void loadAdminQuestion()}>Tải câu</button>
-            <label>Lớp<select value={adminForm.grade} onChange={(e) => setAdminForm({ ...adminForm, grade: Number(e.target.value) })}><option>10</option><option>11</option><option>12</option></select></label>
+            <label>Lớp<select value={adminForm.grade} onChange={(e) => setAdminForm({ ...adminForm, grade: Number(e.target.value) })}>{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((g) => <option key={g} value={g}>{gradeLabel(g)}</option>)}</select></label>
             <label>Mức<select value={adminForm.level} onChange={(e) => setAdminForm({ ...adminForm, level: e.target.value })}>{LEVELS.map((l) => <option key={l}>{l}</option>)}</select></label>
             <label>Loại<select value={adminForm.qtype} onChange={(e) => setAdminForm({ ...adminForm, qtype: e.target.value })}>{QTYPES.map((q) => <option key={q} value={q}>{QTYPE_LABEL[q]}</option>)}</select></label>
             <label>Điểm<input type="number" step="0.25" value={adminForm.points} onChange={(e) => setAdminForm({ ...adminForm, points: Number(e.target.value) })} /></label>
