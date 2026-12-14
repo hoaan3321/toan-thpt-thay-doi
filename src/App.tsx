@@ -2465,7 +2465,25 @@ function baseChapter(chapter: string): string {
     return qs.reduce((s, q) => s + Number(q.points || 0), 0);
   }
 
-  function examDocxBlob(kind: 'de' | 'dapan' = 'de'): Blob {
+  async function imageToPng(dataUri: string): Promise<{ data: Uint8Array; w: number; h: number } | null> {
+    try {
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => { img.onload = () => resolve(); img.onerror = () => reject(new Error('img')); img.src = dataUri; });
+      const scale = Math.min(3, Math.max(1, 900 / Math.max(1, img.naturalWidth)));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) return null;
+      return { data: new Uint8Array(await blob.arrayBuffer()), w: img.naturalWidth, h: img.naturalHeight };
+    } catch { return null; }
+  }
+
+  async function examDocxBlob(kind: 'de' | 'dapan' = 'de'): Promise<Blob> {
     const enc = new TextEncoder();
     const run = (text: string, bold = false, size = 24) => `<w:r><w:rPr>${bold ? '<w:b/>' : ''}<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="${size}"/></w:rPr><w:t xml:space="preserve">${xmlEscape(text)}</w:t></w:r>`;
     const richRuns = (text: string, bold = false, size = 24): string => {
@@ -2480,6 +2498,23 @@ function baseChapter(chapter: string): string {
     };
     const para = (text: string, opts: { bold?: boolean; size?: number; align?: string; indent?: number; before?: number; after?: number; rich?: boolean } = {}) => `<w:p><w:pPr>${opts.align ? `<w:jc w:val="${opts.align}"/>` : ''}${opts.indent ? `<w:ind w:left="${opts.indent}"/>` : ''}<w:spacing w:before="${opts.before ?? 0}" w:after="${opts.after ?? 60}" w:line="312" w:lineRule="auto"/></w:pPr>${opts.rich ? richRuns(text, opts.bold, opts.size ?? 24) : run(text, opts.bold, opts.size ?? 24)}</w:p>`;
     const body: string[] = [];
+    const media: { name: string; data: Uint8Array }[] = [];
+    const imgRel = new Map<string, { rid: string; cx: number; cy: number }>();
+    for (const code of generated) for (const q of code.questions) {
+      if (!q.image_url || imgRel.has(q.image_url)) continue;
+      const png = await imageToPng(q.image_url);
+      if (!png) continue;
+      const idx = media.length + 1;
+      media.push({ name: `word/media/image${idx}.png`, data: png.data });
+      const maxCx = 3657600; // 4 inch
+      const cx = Math.min(maxCx, Math.max(914400, png.w * 9525));
+      imgRel.set(q.image_url, { rid: `rIdImg${idx}`, cx: Math.round(cx), cy: Math.round(cx * (png.h / Math.max(1, png.w))) });
+    }
+    const imgPara = (q: Question) => {
+      const rel = q.image_url ? imgRel.get(q.image_url) : undefined;
+      if (!rel) return '';
+      return `<w:p><w:pPr><w:jc w:val="center"/><w:spacing w:before="40" w:after="80"/></w:pPr><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${rel.cx}" cy="${rel.cy}"/><wp:docPr id="${rel.rid.replace('rIdImg', '')}" name="Figure"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="figure.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rel.rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${rel.cx}" cy="${rel.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+    };
     generated.forEach((code, ci) => {
       if (ci > 0) body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
       body.push(para(en ? `${kind === 'dapan' ? 'ANSWER KEY — ' : ''}GRADE ${mGrade} MATH EXAM — CODE ${String(code.code).padStart(2, '0')}` : `${kind === 'dapan' ? 'ĐÁP ÁN ĐỀ' : 'ĐỀ'} TOÁN LỚP ${mGrade} — MÃ ĐỀ ${String(code.code).padStart(2, '0')}`, { bold: true, size: 28, align: 'center', after: 40 }));
@@ -2490,6 +2525,7 @@ function baseChapter(chapter: string): string {
         body.push(para(en ? `${QTYPE_LABEL_EN[qt]} (${fmtPts(partPointsOf(qs), true)} points)` : `${QTYPE_LABEL[qt]} (${fmtPoints(partPointsOf(qs))} điểm)`, { bold: true, before: 120, after: 80 }));
         qs.forEach((q, i) => {
           body.push(para(`${en ? 'Question' : 'Câu'} ${i + 1}. ${stripSourcePrefix(q.content)}`, { after: 40, rich: true }));
+          const fig = imgPara(q); if (fig) body.push(fig);
           const docxOpts = (q.options ?? []).map((op, oi) => q.qtype === 'tf' ? `${'abcd'[oi] ?? oi + 1}) ${stripOptionPrefix(op)}` : `${'ABCD'[oi] ?? oi + 1}. ${stripOptionPrefix(op)}`);
           const docxLayout = q.qtype === 'tf' ? 1 : optionLayout(q.options ?? []);
           if (docxLayout === 4) body.push(para(docxOpts.join('        '), { indent: 360, after: 20, rich: true }));
@@ -2504,20 +2540,21 @@ function baseChapter(chapter: string): string {
     });
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>${body.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/></w:sectPr></w:body></w:document>`;
     const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:style></w:styles>`;
-    const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
+    const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
     const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
-    const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+    const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${media.map((m, i) => `<Relationship Id="rIdImg${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${i + 1}.png"/>`).join('')}</Relationships>`;
     return zipStore([
       { name: '[Content_Types].xml', data: enc.encode(contentTypes) },
       { name: '_rels/.rels', data: enc.encode(rels) },
       { name: 'word/document.xml', data: enc.encode(documentXml) },
       { name: 'word/styles.xml', data: enc.encode(stylesXml) },
       { name: 'word/_rels/document.xml.rels', data: enc.encode(docRels) },
+      ...media,
     ]);
   }
 
-  function exportDocx(kind: 'de' | 'dapan' = 'de') {
-    downloadBlob(en ? (kind === 'dapan' ? 'answer-key.docx' : 'math-exam.docx') : (kind === 'dapan' ? 'dap-an.docx' : 'de-toan.docx'), examDocxBlob(kind));
+  async function exportDocx(kind: 'de' | 'dapan' = 'de') {
+    downloadBlob(en ? (kind === 'dapan' ? 'answer-key.docx' : 'math-exam.docx') : (kind === 'dapan' ? 'dap-an.docx' : 'de-toan.docx'), await examDocxBlob(kind));
   }
 
   function matrixExportData() {
@@ -2676,16 +2713,16 @@ function baseChapter(chapter: string): string {
     const builders = en ? [
       { name: 'exam-matrix.docx', label: 'exam matrix', make: () => matrixDocxBlob() },
       { name: 'specification.docx', label: 'specification', make: () => specDocxBlob() },
-      { name: 'math-exam.docx', label: 'exam', make: () => examDocxBlob('de') },
+      { name: 'math-exam.docx', label: 'exam', make: async () => examDocxBlob('de') },
     ] : [
       { name: 'ma-tran-de.docx', label: 'ma trận', make: () => matrixDocxBlob() },
       { name: 'bang-dac-ta.docx', label: 'bảng đặc tả', make: () => specDocxBlob() },
-      { name: 'de-toan.docx', label: 'đề', make: () => examDocxBlob('de') },
+      { name: 'de-toan.docx', label: 'đề', make: async () => examDocxBlob('de') },
     ];
     const entries: { name: string; data: Uint8Array }[] = [];
     const failed: string[] = [];
     for (const b of builders) {
-      try { entries.push({ name: b.name, data: new Uint8Array(await b.make().arrayBuffer()) }); }
+      try { entries.push({ name: b.name, data: new Uint8Array(await (await b.make()).arrayBuffer()) }); }
       catch (e) { failed.push(`${b.label}: ${e instanceof Error ? e.message : String(e)}`); }
     }
     if (!entries.length) { setMatrixMsg(`Chưa tải được bộ đề: ${failed.join('; ')}`); return; }
@@ -3628,8 +3665,8 @@ function baseChapter(chapter: string): string {
             <button className="primary" onClick={() => void saveGeneratedAsAssignment(false)} disabled={!generated.length}>Lưu đề</button>
             <button onClick={() => void saveGeneratedAsAssignment(true)} disabled={!generated.length}>Lưu & giao bài</button>
             <button className="primary" onClick={() => void downloadExamBundle()} disabled={!generated.length}>Tải đề + ma trận + đặc tả</button><button onClick={downloadMatrixOnly}>Tải ma trận</button><button onClick={downloadSpecOnly}>Tải bảng đặc tả</button>
-            <button onClick={() => exportDocx('de')} disabled={!generated.length}>Xuất đề DOCX</button>
-            <button onClick={() => exportDocx('dapan')} disabled={!generated.length}>Xuất đáp án DOCX</button>
+            <button onClick={() => void exportDocx('de')} disabled={!generated.length}>Xuất đề DOCX</button>
+            <button onClick={() => void exportDocx('dapan')} disabled={!generated.length}>Xuất đáp án DOCX</button>
             <button onClick={() => exportPdf('de')} disabled={!generated.length}>Xuất đề PDF</button>
             <button onClick={() => exportPdf('dapan')} disabled={!generated.length}>Xuất đáp án PDF</button>
             <button onClick={() => exportLatex('de')} disabled={!generated.length}>Xuất đề LaTeX</button>
@@ -3801,8 +3838,8 @@ function baseChapter(chapter: string): string {
             <button className="primary" onClick={() => void downloadExamBundle()} disabled={!generated.length}>Tải đề + ma trận + đặc tả</button><button onClick={downloadMatrixOnly}>Tải ma trận</button><button onClick={downloadSpecOnly}>Tải bảng đặc tả</button>
             <button className="primary" onClick={() => exportPdf('de')}>In đề / Xuất PDF</button>
             <button onClick={() => exportPdf('dapan')}>In đáp án / Xuất PDF</button>
-            <button onClick={() => exportDocx('de')} disabled={!generated.length}>Xuất đề DOCX</button>
-            <button onClick={() => exportDocx('dapan')} disabled={!generated.length}>Xuất đáp án DOCX</button>
+            <button onClick={() => void exportDocx('de')} disabled={!generated.length}>Xuất đề DOCX</button>
+            <button onClick={() => void exportDocx('dapan')} disabled={!generated.length}>Xuất đáp án DOCX</button>
             <button onClick={() => exportLatex('de')} disabled={!generated.length}>Xuất đề LaTeX</button>
             <button onClick={() => exportLatex('dapan')} disabled={!generated.length}>Xuất đáp án LaTeX</button>
             <label className="check"><input type="checkbox" checked={showAnswers} onChange={(e) => setShowAnswers(e.target.checked)} /> In kèm đáp án/lời giải</label>
@@ -4226,8 +4263,8 @@ function baseChapter(chapter: string): string {
 // cạnh khuất vẽ nét đứt; không thêm điểm phụ nào ngoài đề.
 function AutoFigure({ content }: { content: string }) {
   const text = content.replace(/\$/g, ' ').replace(/\\[a-zA-Z]+/g, ' ');
-  const label = (x: number, y: number, t: string) => <text key={t + x} x={x} y={y} fontSize="17" fontWeight="700" fill="#111827">{t}</text>;
-  const line = (x1: number, y1: number, x2: number, y2: number, dashed = false) => <line key={`${x1}-${y1}-${x2}-${y2}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#334155" strokeWidth="2" strokeDasharray={dashed ? '6 5' : undefined} strokeLinecap="round" />;
+  const label = (x: number, y: number, t: string) => <text key={t + x} x={x} y={y} fontSize="18" fontWeight="700" fill="#111827" stroke="#ffffff" strokeWidth="4" paintOrder="stroke">{t}</text>;
+  const line = (x1: number, y1: number, x2: number, y2: number, dashed = false) => <line key={`${x1}-${y1}-${x2}-${y2}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#1e293b" strokeWidth="2.4" strokeDasharray={dashed ? '6 5' : undefined} strokeLinecap="round" />;
   const wrap = (title: string, children: React.ReactNode) => (
     <figure className="auto-figure">
       <svg viewBox="0 0 340 250" role="img" aria-label={title}>{children}</svg>
