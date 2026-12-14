@@ -112,7 +112,7 @@ const OFFICIAL_PRICE_START = new Date('2026-12-25T00:00:00+07:00').getTime();
 const ADMIN_ZALO_URL = 'https://zaloapp.com/qr/p/1jut6lfj4mpt3';
 const PAYMENT_PACKAGES = [
   { days: 7, amount: 49000, officialAmount: 79000, label: 'Gói 7 ngày', desc: 'Gia hạn full tính năng trong 7 ngày.' },
-  { days: 30, amount: 169000, officialAmount: 169000, label: 'Gói 30 ngày', desc: 'Gia hạn full tính năng trong 30 ngày, tiết kiệm hơn gói 7 ngày.' },
+  { days: 30, amount: 99000, officialAmount: 169000, label: 'Gói 30 ngày', desc: 'Gia hạn full tính năng trong 30 ngày, tiết kiệm hơn gói 7 ngày.' },
 ];
 
 const MUSE_TOKEN_PACKAGES = [
