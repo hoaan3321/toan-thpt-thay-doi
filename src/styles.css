@@ -763,3 +763,22 @@ td input { width: 90px; min-height: 36px; padding: 6px 8px; }
 .dt-table th, .dt-table td { text-align: center; vertical-align: middle; }
 .dang-picker { margin-top: 10px; display: grid; gap: 6px; }
 .dang-head { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; }
+
+/* Responsive polish 2026-12-15: mobile + desktop */
+img.figure, .auto-figure svg { max-width: 100%; height: auto; }
+table { max-width: 100%; }
+@media (max-width: 720px) {
+  body { font-size: 15px; }
+  .lesson-grid, .chapter-grid { grid-template-columns: 1fr !important; }
+  .scope-tools, .scope-modes, .grade-pick-row { flex-wrap: wrap; }
+  .scope-tools input { flex: 1 1 100%; }
+  .filters { grid-template-columns: 1fr 1fr !important; }
+  button, .lesson-chip { min-height: 42px; }
+  .dang-head { min-height: 44px; }
+  .dt-table th, .dt-table td { font-size: 12px; padding: 4px 3px; }
+  h1 { font-size: 24px; } h2 { font-size: 19px; } h3 { font-size: 16px; }
+}
+@media (min-width: 1024px) {
+  .lesson-grid { grid-template-columns: repeat(3, 1fr); }
+  .dt-table th, .dt-table td { font-size: 14px; }
+}
