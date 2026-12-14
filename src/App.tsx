@@ -831,13 +831,15 @@ function AppClock() {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('toan-thpt-tab') as Tab) || 'overview');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   const [overview, setOverview] = useState<{ total: number; theory: number; byGrade: Record<string, number>; byLevel: Record<string, number>; byType: Record<string, number> } | null>(null);
 
-  const [schoolLevel, setSchoolLevel] = useState<string>('high');
+  const [schoolLevel, setSchoolLevel] = useState<string>(() => localStorage.getItem('toan-thpt-level') || 'high');
+  useEffect(() => { localStorage.setItem('toan-thpt-tab', tab); }, [tab]);
+  useEffect(() => { localStorage.setItem('toan-thpt-level', schoolLevel); }, [schoolLevel]);
   const levelGrades = (SCHOOL_LEVELS.find((l) => l.key === schoolLevel) ?? SCHOOL_LEVELS[2]).grades as unknown as number[];
   const [grade, setGrade] = useState(12);
   const [chapter, setChapter] = useState('');
