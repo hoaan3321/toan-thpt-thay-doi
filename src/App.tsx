@@ -2109,7 +2109,7 @@ function baseChapter(chapter: string): string {
       const buckets = {} as Record<Level, Record<QType, Question[]>>;
       for (const l of LEVELS) {
         buckets[l] = {} as Record<QType, Question[]>;
-        for (const q of QTYPES) buckets[l][q] = shuffle(pool.filter((x) => x.level === l && x.qtype === q && x.content?.trim() && x.correct?.trim() && (q !== 'single' || (x.options?.length ?? 0) >= 2)));
+        for (const q of QTYPES) buckets[l][q] = shuffle(pool.filter((x) => x.level === l && x.qtype === q && x.content?.trim() && x.correct?.trim() && (q !== 'single' || (x.options?.length ?? 0) >= 2))).sort((a, b) => Number(Boolean(b.image_url)) - Number(Boolean(a.image_url)));
       }
       const codes: GeneratedCode[] = [];
       for (let c = 1; c <= numCodes; c++) {
