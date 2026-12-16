@@ -2133,10 +2133,24 @@ function baseChapter(chapter: string): string {
           return;
         }
         const qs: Question[] = [];
+        const usedLessons = new Set<string>(); const usedDangs = new Set<string>();
+        const practical = /(thực tế|thực tiễn|một người|một học sinh|một cửa hàng|một công ty|một xưởng|một mảnh|một khu|một chiếc|một chiếc xe|một ô tô|một máy|một bể|một hồ|một tòa|một cây|một quả|một hộp|một túi|một lớp học|một trường|một gia đình|một nông|một vận động|một tàu|một máy bay|một vệ tinh|một quả bóng|một sân|một vườn|một ruộng|một ao|một giếng|một cầu|một tháp|một ngọn|một chiếc thang|mua|bán|giá|tiền|lãi|gửi ngân hàng|vay|dân số|tăng trưởng|nhiệt độ|vận tốc|quãng đường|thời gian đi|năng suất|sản lượng|doanh thu|chi phí|lợi nhuận)/i;
         for (const l of LEVELS) {
           for (const q of QTYPES) {
             for (let i = 0; i < cells[l][q]; i++) {
-              const picked = buckets[l][q].pop()!;
+              const bucket = buckets[l][q];
+              let best = bucket.length - 1; let bestScore = -Infinity;
+              for (let j = 0; j < bucket.length; j++) {
+                const x = bucket[j];
+                let score = Math.random();
+                if (x.image_url) score += 3;
+                if (practical.test(x.content)) score += 3;
+                if (!usedLessons.has(x.lesson)) score += 2;
+                if (!usedDangs.has(`${x.lesson}|${x.dang}`)) score += 2;
+                if (score > bestScore) { bestScore = score; best = j; }
+              }
+              const picked = bucket.splice(best, 1)[0];
+              usedLessons.add(picked.lesson); usedDangs.add(`${picked.lesson}|${picked.dang}`);
               qs.push({ ...picked, points: partNeed[q] > 0 ? partPoints[q] / partNeed[q] : 0 });
             }
           }
