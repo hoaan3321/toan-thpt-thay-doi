@@ -3077,7 +3077,7 @@ function baseChapter(chapter: string): string {
           <div className="auth-brand"><span className="brand-mark">∑</span><div><strong>Toán Thầy Đôi - Love Math</strong><small>Nền tảng dạy & học Toán từ lớp 1 đến Ôn thi đại học</small></div></div>
           <section className="auth-benefits">
             <h2>Đăng ký để dùng thử 3 ngày full tính năng</h2>
-            <p>Có mã mời được thêm 3 ngày. {promoDaysLeft > 0 ? 'Giá đang giảm đến 24/12: 7 ngày 49.000đ · 30 ngày 99.000đ.' : 'Giá chính thức: 7 ngày 79.000đ · 30 ngày 160.000đ.'}</p>
+            <p>Có mã mời được thêm 3 ngày. {promoDaysLeft > 0 ? 'Giá đang giảm đến 24/12: 7 ngày 49.000đ · 30 ngày 99.000đ.' : 'Giá chính thức: 7 ngày 79.000đ · 30 ngày 169.000đ.'}</p>
             <ul>
               <li>Ngân hàng câu hỏi lớp 1–12 và Ôn thi đại học</li>
               <li>Tạo đề theo ma trận, in đề/đáp án chuẩn Word</li>
@@ -4040,7 +4040,7 @@ function baseChapter(chapter: string): string {
             <p className="muted">Tài khoản mới được dùng thử 3 ngày full tính năng. Hết hạn, bạn chọn gói gia hạn để tiếp tục dùng full tính năng. Sau khi đăng nhập và tạo giao dịch, app tự kiểm tra thanh toán mỗi 10 giây; khi thanh toán hoàn thành, full tính năng tự động mở ngay và hệ thống ghi sổ giao dịch.</p>
             {session ? <p><strong>{session.user?.email}</strong> · {isAdmin ? 'Quản trị toàn quyền' : profile?.full_access ? 'Đã được cấp full tính năng' : inTrial ? `Đang dùng full tính năng đến ${new Date(profile!.trial_ends_at).toLocaleDateString('vi-VN')}` : 'Tài khoản đang giới hạn'}</p> : <p className="notice">Bạn đăng nhập hoặc tạo tài khoản trước, sau đó chọn gói gia hạn tại đây.</p>}
             <section className="notice">
-              {promoDaysLeft > 0 ? <><strong>Hiện đang giảm giá — còn {promoDaysLeft} ngày:</strong> Gói 7 ngày <strong>49.000đ</strong> và Gói 30 ngày <strong>99.000đ</strong>, cùng giảm khoảng <strong>38%</strong> so với giá chính thức. Từ 25/12, giá chính thức là Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>160.000đ</strong>; app tự áp giá chính thức khi tạo giao dịch.</> : <><strong>Giá chính thức từ 25/12:</strong> Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>160.000đ</strong>.</>}
+              {promoDaysLeft > 0 ? <><strong>Hiện đang giảm giá — còn {promoDaysLeft} ngày:</strong> Gói 7 ngày <strong>49.000đ</strong> và Gói 30 ngày <strong>99.000đ</strong>, giảm <strong>38–41%</strong> so với giá chính thức. Từ 25/12, giá chính thức là Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>169.000đ</strong>; app tự áp giá chính thức khi tạo giao dịch.</> : <><strong>Giá chính thức từ 25/12:</strong> Gói 7 ngày <strong>79.000đ</strong>, Gói 30 ngày <strong>169.000đ</strong>.</>}
             </section>
             <div className="grid">
               {PAYMENT_PACKAGES.map((pack) => {
