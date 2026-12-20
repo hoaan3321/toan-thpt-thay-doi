@@ -2937,13 +2937,13 @@ function baseChapter(chapter: string): string {
         const parts = [...text.matchAll(/\(([^()]{2,})\)\s*Tj/g)].map((m) => m[1]);
         if (parts.join(' ').length > 200) text = parts.join(' ');
       }
-      text = text.replace(/[ \t]+/g, ' ').trim().slice(0, 24000);
+      text = text.replace(/[ \t]+/g, ' ').trim().slice(0, 9000);
       if (text.length < 80) throw new Error('Không đọc được chữ trong file (PDF dạng ảnh quét cần OCR). Thầy thử file Word hoặc PDF có chữ nhé.');
       setImportMsg('AI đang phân loại mức độ, dạng bài và tách câu hỏi…');
-      const prompt = `Bạn là chuyên gia Toán THPT KNTT. Từ nội dung file dưới đây, tách thành các câu hỏi hoàn chỉnh. Chỉ lấy câu có đủ dữ kiện và xác định được đáp án chắc chắn; câu lỗi/thiếu dữ kiện thì bỏ. Trả về DUY NHẤT một mảng JSON, mỗi phần tử: {"chapter":"chương","lesson":"tên bài học","dang":"dạng toán cụ thể","level":"NB|TH|VD|VDC","qtype":"single|tf|short|essay","content":"đề bài, công thức LaTeX trong $...$","options":["phương án A","B","C","D"],"correct":"đáp án","explanation":"lời giải ngắn gọn"}. Câu Đúng/Sai giữ nguyên 4 ý a-d trong content, correct dạng "a) Đúng; b) Sai; c) Đúng; d) Sai". Câu trả lời ngắn đáp án tối đa 4 chữ số. Tối đa 30 câu.\n\nNỘI DUNG FILE:\n${text}`;
+      const prompt = `Bạn là chuyên gia Toán THPT KNTT. Từ nội dung file dưới đây, tách thành các câu hỏi hoàn chỉnh. Chỉ lấy câu có đủ dữ kiện và xác định được đáp án chắc chắn; câu lỗi/thiếu dữ kiện thì bỏ. Trả về DUY NHẤT một mảng JSON, mỗi phần tử: {"chapter":"chương","lesson":"tên bài học","dang":"dạng toán cụ thể","level":"NB|TH|VD|VDC","qtype":"single|tf|short|essay","content":"đề bài, công thức LaTeX trong $...$","options":["phương án A","B","C","D"],"correct":"đáp án","explanation":"lời giải ngắn gọn"}. Câu Đúng/Sai giữ nguyên 4 ý a-d trong content, correct dạng "a) Đúng; b) Sai; c) Đúng; d) Sai". Câu trả lời ngắn đáp án tối đa 4 chữ số. Tối đa 12 câu, lời giải thật ngắn.\n\nNỘI DUNG FILE:\n${text}`;
       const res = await fetch('/api/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], model: 'auto' }) });
       const data = await res.json().catch(() => ({}));
-      const reply = String(data.reply || data.answer || data.content || '');
+      const reply = String(data.text || data.reply || data.answer || data.content || '');
       const match = reply.match(/\[[\s\S]*\]/);
       if (!match) throw new Error('AI chưa trả về danh sách câu hỏi. Thầy thử lại hoặc chia file nhỏ hơn nhé.');
       const items = JSON.parse(match[0]) as Array<Record<string, unknown>>;
