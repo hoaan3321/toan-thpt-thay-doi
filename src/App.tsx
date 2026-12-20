@@ -892,6 +892,8 @@ export default function App() {
   const [selectedDangs, setSelectedDangs] = useState<Record<string, string[]>>({});
   const [dangOpen, setDangOpen] = useState<string>('');
   const [scopePercents, setScopePercents] = useState<Record<string, number>>({});
+  const [importMsg, setImportMsg] = useState('');
+  const [importGrade, setImportGrade] = useState(10);
   const [scopeChapters, setScopeChapters] = useState<{ name: string; count: number }[]>([]);
   const [scopeLessons, setScopeLessons] = useState<{ name: string; base: string; count: number }[]>([]);
   const [numCodes, setNumCodes] = useState(4);
@@ -2901,6 +2903,73 @@ function baseChapter(chapter: string): string {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }
 
+
+  async function importFileWithAi(file: File) {
+    if (!session) { setError('Hãy đăng nhập giáo viên trước.'); return; }
+    setLoading(true); setImportMsg(`Đang đọc file ${file.name}…`);
+    try {
+      const buf = await file.arrayBuffer();
+      let text = '';
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith('.docx')) {
+        const bytes = new Uint8Array(buf);
+        const view = new DataView(buf);
+        for (let i = 0; i + 30 < bytes.length; i++) {
+          if (view.getUint32(i, true) !== 0x04034b50) continue;
+          const method = view.getUint16(i + 8, true);
+          const compSize = view.getUint32(i + 18, true);
+          const nameLen = view.getUint16(i + 26, true);
+          const extraLen = view.getUint16(i + 28, true);
+          const name = new TextDecoder().decode(bytes.slice(i + 30, i + 30 + nameLen));
+          const start = i + 30 + nameLen + extraLen;
+          if (name === 'word/document.xml') {
+            const comp = bytes.slice(start, start + compSize);
+            let xml = '';
+            if (method === 0) xml = new TextDecoder().decode(comp);
+            else { const ds = new DecompressionStream('deflate-raw'); xml = await new Response(new Blob([comp]).stream().pipeThrough(ds)).text(); }
+            text = xml.replace(/<w:p[ >]/g, '\n<w:p ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+            break;
+          }
+          i = start + compSize - 1;
+        }
+      } else {
+        text = new TextDecoder('latin1').decode(buf).replace(/\\[()\\]/g, ' ');
+        const parts = [...text.matchAll(/\(([^()]{2,})\)\s*Tj/g)].map((m) => m[1]);
+        if (parts.join(' ').length > 200) text = parts.join(' ');
+      }
+      text = text.replace(/[ \t]+/g, ' ').trim().slice(0, 24000);
+      if (text.length < 80) throw new Error('Không đọc được chữ trong file (PDF dạng ảnh quét cần OCR). Thầy thử file Word hoặc PDF có chữ nhé.');
+      setImportMsg('AI đang phân loại mức độ, dạng bài và tách câu hỏi…');
+      const prompt = `Bạn là chuyên gia Toán THPT KNTT. Từ nội dung file dưới đây, tách thành các câu hỏi hoàn chỉnh. Chỉ lấy câu có đủ dữ kiện và xác định được đáp án chắc chắn; câu lỗi/thiếu dữ kiện thì bỏ. Trả về DUY NHẤT một mảng JSON, mỗi phần tử: {"chapter":"chương","lesson":"tên bài học","dang":"dạng toán cụ thể","level":"NB|TH|VD|VDC","qtype":"single|tf|short|essay","content":"đề bài, công thức LaTeX trong $...$","options":["phương án A","B","C","D"],"correct":"đáp án","explanation":"lời giải ngắn gọn"}. Câu Đúng/Sai giữ nguyên 4 ý a-d trong content, correct dạng "a) Đúng; b) Sai; c) Đúng; d) Sai". Câu trả lời ngắn đáp án tối đa 4 chữ số. Tối đa 30 câu.\n\nNỘI DUNG FILE:\n${text}`;
+      const res = await fetch('/api/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], model: 'auto' }) });
+      const data = await res.json().catch(() => ({}));
+      const reply = String(data.reply || data.answer || data.content || '');
+      const match = reply.match(/\[[\s\S]*\]/);
+      if (!match) throw new Error('AI chưa trả về danh sách câu hỏi. Thầy thử lại hoặc chia file nhỏ hơn nhé.');
+      const items = JSON.parse(match[0]) as Array<Record<string, unknown>>;
+      let added = 0;
+      for (const it of items) {
+        const content = String(it.content || '').trim();
+        const correct = String(it.correct || '').trim();
+        if (!content || !correct) continue;
+        const qtype = ['single', 'tf', 'short', 'essay'].includes(String(it.qtype)) ? String(it.qtype) : 'essay';
+        const level = ['NB', 'TH', 'VD', 'VDC'].includes(String(it.level)) ? String(it.level) : 'TH';
+        await supabaseInsert('questions', {
+          id: Date.now() + added, grade: importGrade,
+          chapter: String(it.chapter || ''), lesson: String(it.lesson || ''), dang: String(it.dang || 'Dạng tổng hợp'),
+          level, qtype, content: `[${file.name}] ${content}`,
+          options: Array.isArray(it.options) ? it.options.map(String) : [],
+          correct, explanation: String(it.explanation || 'Xem đáp án.'),
+          points: qtype === 'single' ? 0.25 : qtype === 'short' ? 0.5 : 1,
+          image_key: '', image_url: '', geogebra: '',
+        }, true);
+        added++;
+      }
+      setImportMsg(added ? `Đã nhập ${added} câu vào ngân hàng lớp ${importGrade}, AI đã phân loại mức độ và dạng bài.` : 'Không có câu nào đủ chắc chắn để nhập.');
+      await loadOverview();
+    } catch (e) { setImportMsg(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
+  }
+
   async function deleteAdminQuestion() {
     if (!session || !adminForm.id) return;
     if (!window.confirm('Xóa câu hỏi này?')) return;
@@ -4324,6 +4393,15 @@ function baseChapter(chapter: string): string {
           <label className="field">Đáp án<input value={adminForm.correct} onChange={(e) => setAdminForm({ ...adminForm, correct: e.target.value })} /></label>
           <label className="field">Lời giải<textarea rows={5} value={adminForm.explanation} onChange={(e) => setAdminForm({ ...adminForm, explanation: e.target.value })} /></label>
           <div className="filters"><button className="primary" onClick={() => void saveAdminQuestion()}>Lưu câu hỏi</button><button onClick={() => void deleteAdminQuestion()}>Xóa câu</button></div>
+          <section className="card" style={{ marginTop: 16 }}>
+            <h3>Nhập câu hỏi từ file PDF / Word bằng AI</h3>
+            <p className="muted">Tải file lên, AI tự tách câu, phân loại mức độ NB/TH/VD/VDC, dạng bài và đưa vào ngân hàng. Câu thiếu dữ kiện hoặc đáp án không chắc sẽ bị bỏ.</p>
+            <div className="filters">
+              <label>Lớp nhập vào<select value={importGrade} onChange={(e) => setImportGrade(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((g) => <option key={g} value={g}>{gradeLabel(g)}</option>)}</select></label>
+              <label className="primary" style={{ cursor: 'pointer', padding: '10px 16px', borderRadius: 12 }}>Tải file PDF / Word<input type="file" accept=".pdf,.docx" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFileWithAi(f); e.target.value = ''; }} /></label>
+            </div>
+            {importMsg && <p className="notice">{importMsg}</p>}
+          </section>
           {matrixMsg && <p className="notice">{matrixMsg}</p>}
         </main>
       )}
