@@ -29,7 +29,18 @@ function saveSession(session: AuthSession | null) {
   } else localStorage.removeItem(SESSION_KEY);
 }
 
-export async function refreshSession(): Promise<AuthSession | null> {
+let refreshInFlight: Promise<AuthSession | null> | null = null;
+
+export function refreshSession(): Promise<AuthSession | null> {
+  // Nhiều request cùng lúc chỉ refresh một lần: refresh token xoay vòng,
+  // gọi song song bằng token cũ có thể làm phiên bị hủy và đăng xuất oan.
+  if (!refreshInFlight) {
+    refreshInFlight = doRefreshSession().finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+
+async function doRefreshSession(): Promise<AuthSession | null> {
   const session = getSession();
   if (!session?.refresh_token || !isSupabaseConfigured) return null;
   const res = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
@@ -66,7 +77,21 @@ async function parseError(res: Response): Promise<string> {
   const text = await res.text();
   if (text.includes('57014') || text.includes('statement timeout')) return 'Dữ liệu đang tải chậm, thầy bấm lại giúp em nhé.';
   if (res.status >= 500) return 'Máy chủ dữ liệu đang bận, thầy thử lại sau ít giây nhé.';
-  return `Supabase ${res.status}: ${text}`;
+  let msg = '';
+  try {
+    const d = JSON.parse(text) as Record<string, unknown>;
+    msg = String(d.msg || d.message || d.error_description || d.error || d.hint || '');
+  } catch { /* giữ nguyên text gốc bên dưới */ }
+  const known: Record<string, string> = {
+    'Invalid login credentials': 'Email hoặc mật khẩu chưa đúng, bạn kiểm tra lại nhé.',
+    'Email not confirmed': 'Email chưa được xác nhận. Bạn mở hộp thư bấm link xác nhận, hoặc bấm Gửi lại email xác nhận nhé.',
+    'User already registered': 'Email này đã có tài khoản. Bạn đăng nhập hoặc bấm Quên mật khẩu nhé.',
+    'Password should be at least 6 characters': 'Mật khẩu cần ít nhất 6 ký tự.',
+    'Unable to validate email address: invalid format': 'Email chưa đúng định dạng.',
+    'Signup requires a valid password': 'Mật khẩu chưa hợp lệ, bạn đặt mật khẩu ít nhất 6 ký tự nhé.',
+  };
+  if (known[msg]) return known[msg];
+  return msg || `Supabase ${res.status}: ${text}`;
 }
 
 const TRANSIENT_STATUS = new Set([500, 502, 503, 504]);
@@ -186,10 +211,10 @@ export async function signIn(email: string, password: string): Promise<AuthSessi
 
 export async function signUp(email: string, password: string, role: 'student' | 'teacher' = 'student'): Promise<AuthSession | null> {
   if (!isSupabaseConfigured) throw new Error('Chưa cấu hình Supabase');
-  const res = await fetch(`${url}/auth/v1/signup`, {
+  const res = await fetch(`${url}/auth/v1/signup?redirect_to=${encodeURIComponent(window.location.origin)}`, {
     method: 'POST',
     headers: { apikey: anonKey ?? '', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password, data: { role }, options: { email_redirect_to: window.location.origin } }),
+    body: JSON.stringify({ email, password, data: { role } }),
   });
   if (!res.ok) throw new Error(await parseError(res));
   const data = (await res.json()) as AuthSession;
@@ -213,7 +238,8 @@ export function eqParams(values: Record<string, string | number | undefined>): U
 }
 
 export function ilike(value: string): string {
-  return `ilike.*${value.replace(/[%*,()]/g, ' ')}*`;
+  // Escape ký tự đặc biệt của mẫu LIKE để "_" trong từ khóa không khớp bừa mọi ký tự.
+  return `ilike.*${value.replace(/[%*,()]/g, ' ').replace(/\\/g, '\\\\').replace(/_/g, '\\_')}*`;
 }
 
 export async function recoverPassword(email: string): Promise<void> {

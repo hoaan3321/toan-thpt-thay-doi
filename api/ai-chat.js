@@ -240,6 +240,7 @@ export default async function handler(req, res) {
   }
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
   const now = Date.now();
+  if (rate.size > 5000) { for (const [k, v] of rate) { if (!v.some((t) => now - t < 60000)) rate.delete(k); } }
   const hits = (rate.get(ip) || []).filter((t) => now - t < 60000);
   if (hits.length >= 20) {
     res.status(429).json({ error: 'AI đang bận vì gọi quá nhanh. Thầy chờ một chút rồi hỏi lại nhé.' });
@@ -257,12 +258,12 @@ export default async function handler(req, res) {
   const context = body.context || '';
   let image = null;
   if (body.image && typeof body.image.data === 'string' && body.image.data.length <= 6000000) {
-    image = { mimeType: String(body.image.mimeType || 'image/jpeg').slice(0, 50), data: body.image.data };
+    const mimeType = String(body.image.mimeType || 'image/jpeg').slice(0, 50);
+    if (/^image\/(jpeg|png|webp|gif)$/.test(mimeType)) image = { mimeType, data: body.image.data };
   }
   const errors = [];
   const wanted = typeof body.model === 'string' ? body.model : '';
   const wantedMeta = wanted.startsWith('meta:');
-  const autoMode = !wanted || wanted === 'auto';
   let quota = null;
   let ordered = [...visibleCatalog];
   if (!access.admin && wanted === 'meta:muse-wonder-1.0') {
@@ -275,16 +276,9 @@ export default async function handler(req, res) {
       return;
     }
     ordered = ordered.filter((m) => m.provider !== 'meta');
-  } else if (autoMode || wantedMeta) {
-    quota = await consumeMuseQuota(access);
-    if (!quota.allowed) {
-      if (wantedMeta) {
-        res.status(403).json({ error: quota.reason === 'limit' ? 'Bạn đã dùng hết giới hạn Muse AI hôm nay.' : 'Muse AI chỉ dành cho tài khoản được quản trị cho phép.' });
-        return;
-      }
-      ordered = ordered.filter((m) => m.provider !== 'meta');
-    }
   }
+  // Quota Muse chỉ trừ khi thật sự sắp gọi model Muse (xem vòng lặp dưới):
+  // chế độ tự động mà Muse lỗi rồi rơi xuống Gemini/AI miễn phí thì không mất lượt.
   if (!ordered.length) {
     res.status(503).json({ error: 'AI chưa bật. Thầy thử lại giúp em nhé.' });
     return;
@@ -295,6 +289,16 @@ export default async function handler(req, res) {
     if (idx > 0) ordered = [ordered[idx], ...ordered.filter((_, i) => i !== idx)];
   }
   for (const entry of ordered) {
+    if (entry.provider === 'meta' && !quota) {
+      quota = await consumeMuseQuota(access);
+      if (!quota.allowed) {
+        if (wantedMeta) {
+          res.status(403).json({ error: quota.reason === 'limit' ? 'Bạn đã dùng hết giới hạn Muse AI hôm nay.' : 'Muse AI chỉ dành cho tài khoản được quản trị cho phép.' });
+          return;
+        }
+        continue;
+      }
+    }
     try {
       const result = await callCatalogModel(entry, messages, context, image);
       const text = result?.text || '';

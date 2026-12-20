@@ -17,12 +17,19 @@ function parseAmount(body) {
   const data = body?.data || body;
   const raw = data?.amount ?? data?.transferAmount ?? data?.creditAmount ?? data?.value ?? data?.money ?? body?.amount;
   if (raw === undefined || raw === null || raw === '') return null;
-  const n = Number(String(raw).replace(/[^\d]/g, ''));
-  return Number.isFinite(n) ? n : null;
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null;
+  const text = String(raw).trim();
+  if (text.startsWith('-')) return null;
+  const n = Number(text.replace(/[^\d]/g, ''));
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 function isSuccessfulPayment(body) {
   const data = body?.data || body;
+  // Giao dịch tiền ra (SePay transferType "out") không bao giờ được tính là thanh toán,
+  // kể cả khi payload kèm status success.
+  const direction = String(data?.transferType || data?.direction || '').toLowerCase();
+  if (['out', 'debit', 'withdraw', 'payment_out'].includes(direction)) return false;
   const status = String(data?.status || data?.transferType || data?.type || body?.code || '').toLowerCase();
   if (!status) return true;
   return ['paid', 'success', 'successful', 'completed', 'complete', 'credit', 'in', '00', '0'].includes(status) || status.includes('success') || status.includes('paid');

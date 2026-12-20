@@ -269,7 +269,7 @@ function gradeQuestion(q: Question, answer: unknown): { score: number; pending: 
     const idx = Number(answer);
     if (!Number.isInteger(idx) || idx < 0) return { score: 0, pending: false, note: 'Chưa chọn đáp án' };
     const correct = q.correct.trim();
-    const letter = correct.match(/^([A-D])[.)]/i)?.[1]?.toUpperCase();
+    const letter = correct.match(/^([A-D])(?:[.)\s:]|$)/i)?.[1]?.toUpperCase();
     const selected = q.options?.[idx] ?? '';
     const ok = letter ? 'ABCD'[idx] === letter : normText(stripOptionPrefix(selected)) === normText(stripOptionPrefix(correct));
     return { score: ok ? points : 0, pending: false, note: ok ? 'Đúng' : 'Sai' };
@@ -286,8 +286,9 @@ function gradeQuestion(q: Question, answer: unknown): { score: number; pending: 
   }
   const got = normText(answer);
   const want = normText(q.correct);
-  const gotNum = Number(got);
-  const wantNum = Number(want);
+  const parseNum = (v: string) => { const f = v.match(/^(-?\d+)\/(-?\d+)$/); return f && Number(f[2]) !== 0 ? Number(f[1]) / Number(f[2]) : Number(v.replace(/%$/, '')) / (v.endsWith('%') ? 100 : 1); };
+  const gotNum = parseNum(got);
+  const wantNum = parseNum(want);
   const ok = got !== '' && (got === want || (Number.isFinite(gotNum) && Number.isFinite(wantNum) && Math.abs(gotNum - wantNum) < 1e-9));
   return { score: ok ? points : 0, pending: false, note: ok ? 'Đúng' : 'Sai' };
 }
@@ -994,6 +995,8 @@ export default function App() {
   const [takeCodeIndex, setTakeCodeIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   const [takeResult, setTakeResult] = useState('');
+  const [takeSecondsLeft, setTakeSecondsLeft] = useState<number | null>(null);
+  const [takeSubmitted, setTakeSubmitted] = useState(false);
   const [resultAssignmentId, setResultAssignmentId] = useState('');
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [essayScores, setEssayScores] = useState<Record<string, string>>({});
@@ -1040,8 +1043,7 @@ export default function App() {
     const lessonOf = (q: Question) => (q.lesson ?? '').trim() || lessonTitle(q.chapter) || baseChapter(q.chapter) || 'Chưa phân bài';
     const lessonRank = (q: Question) => { const idx = (ENGLISH_LESSONS[q.grade] ?? []).indexOf(lessonOf(q)); return idx >= 0 ? idx : 999; };
     const levelRank = (l: string) => { const idx = LEVELS.indexOf(l as Level); return idx >= 0 ? idx : 99; };
-    void lessonRank; void levelRank;
-    const sorted = [...questions].sort((a, b) => b.id - a.id);
+    const sorted = [...questions].sort((a, b) => lessonRank(a) - lessonRank(b) || lessonOf(a).localeCompare(lessonOf(b), 'vi') || levelRank(a.level) - levelRank(b.level) || String(a.dang ?? '').localeCompare(String(b.dang ?? ''), 'vi') || b.id - a.id);
     const groups: { lesson: string; level: string; dang: string; items: Question[] }[] = [];
     const groupIndex = new Map<string, number>();
     for (const q of sorted) {
@@ -1218,7 +1220,15 @@ export default function App() {
       const paidNow = rows.filter((r) => r.user_id === session.user?.id && (r.status === 'paid' || r.status === 'approved'));
       if (paidNow.length) {
         await loadProfile();
-        setPaymentMsg('Thanh toán thành công — full tính năng đã tự động mở cho tài khoản của bạn.');
+        // Chỉ báo thành công một lần cho mỗi giao dịch, tránh hiện lại mãi mỗi lần tải trang/kiểm tra.
+        const seenKey = 'toan-thpt-paid-seen';
+        const seen = new Set<string>(JSON.parse(localStorage.getItem(seenKey) || '[]') as string[]);
+        const fresh = paidNow.filter((r) => !seen.has(String(r.id)));
+        if (fresh.length) {
+          fresh.forEach((r) => seen.add(String(r.id)));
+          try { localStorage.setItem(seenKey, JSON.stringify([...seen].slice(-50))); } catch { /* ignore */ }
+          setPaymentMsg('Thanh toán thành công — full tính năng đã tự động mở cho tài khoản của bạn.');
+        }
       }
       const tp = new URLSearchParams({ select: '*', order: 'created_at.desc', limit: '100' });
       if (!isAdmin) tp.set('user_id', `eq.${session.user.id}`);
@@ -1253,6 +1263,7 @@ export default function App() {
 
   async function approvePaymentRequest(req: PaymentRequest) {
     if (!isAdmin) return;
+    if (req.status !== 'pending') { setPaymentMsg('Giao dịch này đã được xử lý rồi, không cộng lại lần nữa.'); return; }
     try {
       const p = eqParams({ user_id: req.user_id }); p.set('select', '*');
       const rows = await supabaseGet<Profile[]>('profiles', p, true);
@@ -1260,11 +1271,10 @@ export default function App() {
       const currentEnd = target ? new Date(target.trial_ends_at).getTime() : 0;
       const base = Math.max(Date.now(), Number.isFinite(currentEnd) ? currentEnd : 0);
       const balanceAfter = paymentRequests.filter((r) => r.user_id === req.user_id && (r.status === 'paid' || r.status === 'approved')).reduce((sum, r) => sum + Number(r.amount || 0), 0) + Number(req.amount || 0);
-      if (req.product_type === 'muse_tokens') {
-        await updateProfile(req.user_id, { muse_ai_access: true, muse_token_balance: (target?.muse_token_balance ?? 0) + (req.token_amount ?? 0) });
-      } else {
-        await updateProfile(req.user_id, { trial_ends_at: new Date(base + req.package_days * 86400000).toISOString() });
-      }
+      const credited = req.product_type === 'muse_tokens'
+        ? await updateProfile(req.user_id, { muse_ai_access: true, muse_token_balance: (target?.muse_token_balance ?? 0) + (req.token_amount ?? 0) })
+        : await updateProfile(req.user_id, { trial_ends_at: new Date(base + req.package_days * 86400000).toISOString() });
+      if (!credited) { setPaymentMsg('Chưa cộng được quyền cho tài khoản, giao dịch vẫn ở trạng thái chờ để thầy xử lý lại.'); return; }
       await supabaseUpdate('payment_requests', eqParams({ id: req.id }), { status: 'paid', paid_at: new Date().toISOString(), approved_at: new Date().toISOString(), transaction_ref: `MANUAL-${req.id}`, balance_after: balanceAfter }, true);
       await supabaseInsert('payment_transactions', { payment_request_id: req.id, user_id: req.user_id, email: req.email, amount: req.amount, package_days: req.package_days, product_type: req.product_type ?? 'full_days', token_amount: req.token_amount ?? 0, status: 'paid', provider: 'manual', provider_ref: `MANUAL-${req.id}`, transfer_code: req.transfer_code ?? req.note ?? '', balance_after: balanceAfter }, true).catch(() => null);
       setPaymentMsg(req.product_type === 'muse_tokens'
@@ -1276,6 +1286,7 @@ export default function App() {
 
   async function rejectPaymentRequest(req: PaymentRequest) {
     if (!isAdmin) return;
+    if (req.status !== 'pending') { setPaymentMsg('Giao dịch này đã được xử lý rồi.'); return; }
     try {
       await supabaseUpdate('payment_requests', eqParams({ id: req.id }), { status: 'rejected' }, true);
       setPaymentMsg(`Đã từ chối yêu cầu gia hạn của ${req.email}.`);
@@ -1315,10 +1326,14 @@ export default function App() {
 
   function correctIndexOf(correct: string, options: string[]): number {
     const c = String(correct || '').trim();
-    const m = c.match(/^[A-D]/i);
-    if (m) return 'ABCD'.indexOf(m[0].toUpperCase());
-    const norm = (x: string) => x.replace(/^[A-D][.)]\s*/i, '').replace(/\$/g, '').trim().toLowerCase();
-    const idx = options.findIndex((o) => norm(o) === norm(c) || norm(o).includes(norm(c)) || norm(c).includes(norm(o)));
+    // Chỉ coi là chữ cái đáp án khi đứng riêng hoặc kèm dấu câu ("A", "A.", "A) ..."),
+    // tránh hiểu nhầm đáp án dạng chữ như "Diện tích..." thành phương án D.
+    const m = c.match(/^([A-D])(?:[.)\s:]|$)/i);
+    if (m && 'ABCD'.indexOf(m[1].toUpperCase()) < options.length) return 'ABCD'.indexOf(m[1].toUpperCase());
+    const norm = (x: string) => x.replace(/^[A-D][.)]\s*/i, '').replace(/\$/g, '').replace(/\s+/g, '').trim().toLowerCase();
+    const nc = norm(c);
+    let idx = options.findIndex((o) => norm(o) === nc);
+    if (idx < 0 && nc.length >= 3) idx = options.findIndex((o) => norm(o).length >= 3 && (norm(o).includes(nc) || nc.includes(norm(o))));
     return idx >= 0 ? idx : 0;
   }
 
@@ -1976,13 +1991,15 @@ function baseChapter(chapter: string): string {
       }
       const lessons = [...lessonMap.values()];
       const chapters = [...chapterMap.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
-      lessons.sort((a, b) => { const ia = ENGLISH_LESSONS[mGrade].indexOf(lessonTitle(a.name)); const ib = ENGLISH_LESSONS[mGrade].indexOf(lessonTitle(b.name)); if (ia >= 0 && ib >= 0) return ia - ib; if (ia >= 0) return -1; if (ib >= 0) return 1; return a.name.localeCompare(b.name, 'vi'); });
+      lessons.sort((a, b) => { const ia = (ENGLISH_LESSONS[gradeValue] ?? []).indexOf(lessonTitle(a.name)); const ib = (ENGLISH_LESSONS[gradeValue] ?? []).indexOf(lessonTitle(b.name)); if (ia >= 0 && ib >= 0) return ia - ib; if (ia >= 0) return -1; if (ib >= 0) return 1; return a.name.localeCompare(b.name, 'vi'); });
       setScopeChapters(chapters);
       setScopeLessons(lessons);
-      if (!mChapter && chapters[0]) setMChapter(chapters[0].name);
-      if (!mLesson && lessons[0]) setMLesson(lessons[0].name);
-      setSelectedChapters((prev) => prev.length ? prev.filter((c) => chapters.some((x) => x.name === c)) : chapters.map((c) => c.name));
-      setSelectedLessons((prev) => prev.length ? prev.filter((l) => lessons.some((x) => x.name === l)) : lessons.map((l) => l.name));
+      if ((!mChapter || !chapters.some((c) => c.name === mChapter)) && chapters[0]) setMChapter(chapters[0].name);
+      if ((!mLesson || !lessons.some((l) => l.name === mLesson)) && lessons[0]) setMLesson(lessons[0].name);
+      // Đổi khối: lựa chọn của khối cũ lọc ra rỗng thì chọn lại tất cả của khối mới,
+      // tránh kẹt ở trạng thái không bài/chương nào được chọn.
+      setSelectedChapters((prev) => { const kept = prev.filter((c) => chapters.some((x) => x.name === c)); return kept.length ? kept : chapters.map((c) => c.name); });
+      setSelectedLessons((prev) => { const kept = prev.filter((l) => lessons.some((x) => x.name === l)); return kept.length ? kept : lessons.map((l) => l.name); });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -2153,12 +2170,14 @@ function baseChapter(chapter: string): string {
                 if (/Có thể bỏ qua điều kiện của bài toán|Kết quả đúng là/.test(x.content)) score -= 100;
                 if (!usedLessons.has(x.lesson ?? '')) score += 2;
                 if (!usedDangs.has(`${x.lesson}|${x.dang}`)) score += 2;
-                { const t = percentTargets.get(x.lesson ?? '') ?? percentTargets.get(x.chapter ?? '');
-                  if (t !== undefined) { const have = lessonCounts.get(x.lesson ?? '') ?? 0; score += Math.max(-6, Math.min(8, (t - have) * 2)); } }
+                { const pKey = percentTargets.has(x.lesson ?? '') ? (x.lesson ?? '') : baseChapter(x.chapter ?? '');
+                  const t = percentTargets.get(pKey);
+                  if (t !== undefined) { const have = lessonCounts.get(pKey) ?? 0; score += Math.max(-6, Math.min(8, (t - have) * 2)); } }
                 if (score > bestScore) { bestScore = score; best = j; }
               }
               const picked = bucket.splice(best, 1)[0];
-              usedLessons.add(picked.lesson ?? ''); usedDangs.add(`${picked.lesson}|${picked.dang}`); lessonCounts.set(picked.lesson ?? '', (lessonCounts.get(picked.lesson ?? '') ?? 0) + 1);
+              usedLessons.add(picked.lesson ?? ''); usedDangs.add(`${picked.lesson}|${picked.dang}`);
+              { const pKey = percentTargets.has(picked.lesson ?? '') ? (picked.lesson ?? '') : baseChapter(picked.chapter ?? ''); lessonCounts.set(pKey, (lessonCounts.get(pKey) ?? 0) + 1); }
               qs.push({ ...picked, points: partNeed[q] > 0 ? partPoints[q] / partNeed[q] : 0 });
             }
           }
@@ -2292,15 +2311,25 @@ function baseChapter(chapter: string): string {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }
 
+
+  function restoreMatrixFromExam(exam: ExamRecord) {
+    const m = exam.matrix as { levelNeed?: Record<Level, number>; partNeed?: Record<QType, number>; partPoints?: Record<QType, number> } | null;
+    if (m?.levelNeed) setLevelNeed(m.levelNeed);
+    if (m?.partNeed) setPartNeed(m.partNeed);
+    if (m?.partPoints) setPartPoints(m.partPoints);
+    if (exam.codes?.length) setNumCodes(exam.codes.length);
+  }
+
   async function openSavedExam(exam: ExamRecord) {
     setLoading(true); setError('');
     try {
       const loaded: GeneratedCode[] = [];
       for (const c of exam.codes ?? []) {
-        const qs = await loadQuestionsByIds(c.questionIds ?? []);
-        loaded.push({ code: c.code, questions: qs.map((q, i) => ({ ...q, points: Number(c.questionPoints?.[i] ?? q.points ?? 0) })), rawPoints: Number(c.rawPoints ?? 10) });
+        const qs = await loadQuestionsByIds(c.questionIds ?? [], c.questionPoints);
+        loaded.push({ code: c.code, questions: qs, rawPoints: Number(c.rawPoints ?? 10) });
       }
       setGenerated(loaded);
+      restoreMatrixFromExam(exam);
       setMGrade(exam.grade);
       setExamLang((exam.matrix as { examLang?: string } | null)?.examLang === 'en' ? 'en' : 'vi');
       setExamTitle(exam.title);
@@ -2354,7 +2383,7 @@ function baseChapter(chapter: string): string {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }
 
-  async function loadQuestionsByIds(ids: number[]): Promise<Question[]> {
+  async function loadQuestionsByIds(ids: number[], savedPoints?: number[]): Promise<Question[]> {
     if (!ids.length) return [];
     const viIds = ids.filter((id) => id < 900000000);
     const enIds = ids.filter((id) => id >= 900000000).map((id) => id - 900000000);
@@ -2373,7 +2402,8 @@ function baseChapter(chapter: string): string {
       const rows = await supabaseGet<EnglishQuestion[]>('english_questions', p, true).catch(() => [] as EnglishQuestion[]);
       for (const q of rows) byId.set(q.id + 900000000, { id: q.id + 900000000, grade: q.grade, chapter: q.lesson_vi, lesson: q.lesson_vi, dang: q.dang, level: q.level as Level, qtype: q.qtype, content: q.problem, options: q.options ?? [], correct: q.answer, explanation: q.solution_en, points: 0 });
     }
-    return ids.map((id) => byId.get(id)).filter(Boolean) as Question[];
+    // Gắn điểm theo đúng vị trí gốc: câu đã bị xóa khỏi kho không làm lệch điểm các câu còn lại.
+    return ids.map((id, i) => { const q = byId.get(id); return q ? { ...q, points: Number(savedPoints?.[i] ?? q.points ?? 0) } : null; }).filter(Boolean) as Question[];
   }
 
   async function openCreatedExam(exam: ExamRecord) {
@@ -2381,10 +2411,11 @@ function baseChapter(chapter: string): string {
     try {
       const loaded: GeneratedCode[] = [];
       for (const c of exam.codes ?? []) {
-        const qs = await loadQuestionsByIds(c.questionIds ?? []);
-        loaded.push({ code: c.code, questions: qs.map((q, i) => ({ ...q, points: Number(c.questionPoints?.[i] ?? q.points ?? 0) })), rawPoints: Number(c.rawPoints ?? 10) });
+        const qs = await loadQuestionsByIds(c.questionIds ?? [], c.questionPoints);
+        loaded.push({ code: c.code, questions: qs, rawPoints: Number(c.rawPoints ?? 10) });
       }
       setCreatedExam(exam);
+      restoreMatrixFromExam(exam);
       setCreatedCodes(loaded);
       setCreatedCodeIdx(0);
       setGenerated(loaded);
@@ -2396,7 +2427,7 @@ function baseChapter(chapter: string): string {
   }
 
   async function startTake() {
-    setLoading(true); setError(''); setTakeResult(''); setAnswers({});
+    setLoading(true); setError(''); setTakeResult(''); setAnswers({}); setTakeSubmitted(false); setTakeSecondsLeft(null);
     try {
       const p = eqParams({ join_code: joinCode.trim().toUpperCase() });
       p.set('select', '*');
@@ -2412,14 +2443,14 @@ function baseChapter(chapter: string): string {
       const hash = [...nameKey].reduce((s, ch) => s + ch.charCodeAt(0), 0);
       const idx = exam.codes.length ? hash % exam.codes.length : 0;
       setTakeAssignment(assignment); setTakeExam(exam); setTakeCodeIndex(idx);
-      const loaded = await loadQuestionsByIds(exam.codes[idx]?.questionIds ?? []);
-      const savedPoints = exam.codes[idx]?.questionPoints ?? [];
-      setTakeQuestions(loaded.map((q, i) => ({ ...q, points: savedPoints[i] ?? q.points })));
+      setTakeSecondsLeft(Math.max(1, Number(assignment.duration_minutes ?? exam.duration_minutes ?? 45)) * 60);
+      const loaded = await loadQuestionsByIds(exam.codes[idx]?.questionIds ?? [], exam.codes[idx]?.questionPoints);
+      setTakeQuestions(loaded);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }
 
   async function submitTake() {
-    if (!takeAssignment || !takeExam) return;
+    if (!takeAssignment || !takeExam || takeSubmitted) return;
     if (!studentName.trim()) { setError('Học sinh nhập họ tên trước khi nộp.'); return; }
     setLoading(true); setError('');
     try {
@@ -2446,11 +2477,24 @@ function baseChapter(chapter: string): string {
         detail,
         status: pendingEssay ? 'waiting_essay' : 'graded',
       });
+      setTakeSubmitted(true);
       setTakeResult(pendingEssay
         ? `Đã nộp. Điểm tự động tạm tính: ${auto.toFixed(2)}/${raw.toFixed(2)} (quy đổi ${scaled.toFixed(2)}/10). Phần tự luận chờ giáo viên chấm.`
         : `Đã nộp. Điểm: ${auto.toFixed(2)}/${raw.toFixed(2)} (quy đổi ${scaled.toFixed(2)}/10).`);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }
+
+  useEffect(() => {
+    if (takeSecondsLeft === null || takeSubmitted || !takeQuestions.length) return;
+    if (takeSecondsLeft <= 0) {
+      if (studentName.trim()) void submitTake();
+      else setError('Đã hết thời gian làm bài. Học sinh nhập họ tên rồi bấm Nộp bài ngay nhé.');
+      return;
+    }
+    const t = window.setTimeout(() => setTakeSecondsLeft((v) => (v === null ? v : v - 1)), 1000);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [takeSecondsLeft, takeSubmitted, takeQuestions.length]);
 
   async function loadSubmissions(assignmentId = resultAssignmentId) {
     if (!session || !assignmentId) return;
@@ -2466,6 +2510,7 @@ function baseChapter(chapter: string): string {
 
   async function gradeEssay(sub: Submission) {
     const essay = Number(essayScores[String(sub.id)] ?? sub.essay_score ?? 0);
+    if (!Number.isFinite(essay) || essay < 0) { setError('Điểm tự luận phải là số không âm.'); return; }
     const auto = Number(sub.auto_score ?? sub.score ?? 0);
     setLoading(true); setError('');
     try {
@@ -2482,7 +2527,7 @@ function baseChapter(chapter: string): string {
   function exportResultsCsv() {
     const rows = [['Họ tên', 'Lớp', 'Mã đề', 'Điểm', 'Điểm tự động', 'Điểm tự luận', 'Trạng thái', 'Thời gian nộp']];
     for (const s of submissions) rows.push([s.student_name, s.class_name ?? '', String(s.code_index + 1), String(s.score ?? ''), String(s.auto_score ?? ''), String(s.essay_score ?? ''), s.status ?? '', s.submitted_at ?? '']);
-    downloadText('ket-qua.csv', rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n'), 'text/csv;charset=utf-8');
+    downloadCsv('ket-qua.csv', rows);
   }
 
   function partPointsOf(qs: Question[]): number {
@@ -2584,12 +2629,25 @@ function baseChapter(chapter: string): string {
   function matrixExportData() {
     const cap = {} as Record<Level, Record<QType, number>>;
     for (const l of LEVELS) { cap[l] = {} as Record<QType, number>; for (const q of QTYPES) cap[l][q] = 999; }
-    const cells = manualLevels ? solveCellsForLevels(levelNeed, partNeed, partPoints, cap) : (solveTargetCells(partNeed, partPoints, cap) ?? buildCellCounts(levelNeed, partNeed, cap));
+    // Đã sinh đề thì ma trận/đặc tả xuất file phải khớp đề thật (mã 1), không tính lại
+    // theo kế hoạch vì kho câu có thể đã ép phân bổ mức × phần khác kế hoạch.
+    const actual = generated[0]?.questions ?? [];
+    let cells = manualLevels ? solveCellsForLevels(levelNeed, partNeed, partPoints, cap) : (solveTargetCells(partNeed, partPoints, cap) ?? buildCellCounts(levelNeed, partNeed, cap));
+    if (actual.length) {
+      cells = {} as Record<Level, Record<QType, number>>;
+      for (const l of LEVELS) { cells[l] = {} as Record<QType, number>; for (const q of QTYPES) cells[l][q] = actual.filter((x) => x.level === l && x.qtype === q).length; }
+    }
     const groups: { key: string; label: string; levels: Level[] }[] = [{ key: 'B', label: en ? 'Knowing' : 'Biết', levels: ['NB'] }, { key: 'H', label: en ? 'Understanding' : 'Hiểu', levels: ['TH'] }, { key: 'VD', label: en ? 'Applying' : 'VD', levels: ['VD', 'VDC'] }];
     const lessonsAll = scopeLessons.filter((l) => scopeMode === 'all' ? (semester === 'all' || semesterOfLesson(l.name, mGrade) === semester || semesterOfLesson(l.name, mGrade) === 'all') : (scopeMode === 'chapter' ? (selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)) : selectedLessons.includes(l.name)));
     const lessons = lessonsAll.length ? lessonsAll : [{ name: lessonTitle(mLesson) || `Toàn khối ${mGrade}`, count: 0 }];
     const dist: Record<string, number>[] = lessons.map(() => ({}));
-    if (cells) { const weights = lessons.map((l) => lessonPeriods[lessonTitle(l.name) || l.name] ?? 1); for (const q of QTYPES) { for (const g of groups) { const total = g.levels.reduce((a, l) => a + cells[l][q], 0); const alloc = distributeByWeights(total, weights); alloc.forEach((v, idx) => { if (v > 0) dist[idx][`${q}|${g.key}`] = v; }); } } }
+    if (actual.length) {
+      for (const x of actual) {
+        const g = groups.find((gr) => gr.levels.includes(x.level));
+        const idx = lessons.findIndex((l) => (lessonTitle(l.name) || l.name) === (lessonTitle(x.lesson || x.chapter) || x.lesson || x.chapter));
+        if (g && idx >= 0) dist[idx][`${x.qtype}|${g.key}`] = (dist[idx][`${x.qtype}|${g.key}`] ?? 0) + 1;
+      }
+    } else if (cells) { const weights = lessons.map((l) => lessonPeriods[lessonTitle(l.name) || l.name] ?? 1); for (const q of QTYPES) { for (const g of groups) { const total = g.levels.reduce((a, l) => a + cells[l][q], 0); const alloc = distributeByWeights(total, weights); alloc.forEach((v, idx) => { if (v > 0) dist[idx][`${q}|${g.key}`] = v; }); } } }
     const totalPts = QTYPES.reduce((a, q) => a + (partNeed[q] > 0 ? partPoints[q] : 0), 0);
     const ptsOf = (i: number, q: QType, gk: string) => (partNeed[q] > 0 ? (dist[i][`${q}|${gk}`] ?? 0) * (partPoints[q] / partNeed[q]) : 0);
     const pct = (v: number) => `${(totalPts > 0 ? (v / totalPts) * 100 : 0).toFixed(1).replace('.', en ? '.' : ',')}%`;
@@ -2830,11 +2888,12 @@ function baseChapter(chapter: string): string {
       const body = {
         grade: Number(adminForm.grade), chapter: adminForm.chapter, dang: adminForm.dang, level: adminForm.level, qtype: adminForm.qtype,
         content: adminForm.content, options: adminForm.options.split('\n').map((x) => x.trim()).filter(Boolean),
-        correct: adminForm.correct, explanation: adminForm.explanation, points: Number(adminForm.points || 0), image_key: '', image_url: '', geogebra: '',
+        correct: adminForm.correct, explanation: adminForm.explanation, points: Number(adminForm.points || 0),
       };
+      // Sửa câu: không gửi image_* để không xóa hình đã gắn; thêm mới mới để trống.
       if (adminForm.id) await supabaseUpdate('questions', eqParams({ id: Number(adminForm.id) }), body, true);
       else {
-        const rows = await supabaseInsert<Question[]>('questions', { id: Date.now(), ...body }, true);
+        const rows = await supabaseInsert<Question[]>('questions', { id: Date.now(), ...body, image_key: '', image_url: '', geogebra: '' }, true);
         if (rows[0]) setAdminForm({ ...adminForm, id: String(rows[0].id) });
       }
       setMatrixMsg('Đã lưu câu hỏi.');
@@ -3760,7 +3819,8 @@ function baseChapter(chapter: string): string {
           </section>
           {createdExam && createdCodes.length > 0 && (() => {
             const code = createdCodes[Math.min(createdCodeIdx, createdCodes.length - 1)];
-            const bhvOf = (l: Level) => (en ? (l === 'NB' ? 'Knowing' : l === 'TH' ? 'Understanding' : 'Applying') : (l === 'NB' ? 'Biết' : l === 'TH' ? 'Hiểu' : 'VD'));
+            const bhvOf = (l: Level) => (l === 'NB' ? 'Biết' : l === 'TH' ? 'Hiểu' : 'VD');
+            const bhvLabel = (g: string) => (en ? ({ 'Biết': 'Knowing', 'Hiểu': 'Understanding', 'VD': 'Applying' } as Record<string, string>)[g] ?? g : g);
             const partLabel: Record<QType, string> = en ? { single: 'Multiple choice', tf: 'True/False', short: 'Short answer', essay: 'Free response' } : { single: 'TN nhiều lựa chọn', tf: 'TN đúng - sai', short: 'TN trả lời ngắn', essay: 'Tự luận' };
             const partCode: Record<QType, string> = en ? { single: 'MC', tf: 'TF', short: 'SA', essay: 'FR' } : { single: 'TNNLC', tf: 'TNĐS', short: 'TLN', essay: 'TL' };
             const rowsMap = new Map<string, { chapter: string; lesson: string; qs: Question[] }>();
@@ -3779,7 +3839,7 @@ function baseChapter(chapter: string): string {
               return a.lesson.localeCompare(b.lesson, 'vi');
             });
             const totalPts = code.questions.reduce((a, q) => a + Number(q.points || 0), 0);
-            const cnt = (qs: Question[], part: QType, g: string) => qs.filter((q) => q.qtype === part && bhvOf(q.level) === (en ? ({ 'Biết': 'Knowing', 'Hiểu': 'Understanding', 'VD': 'Applying' } as Record<string, string>)[g] : g)).length;
+            const cnt = (qs: Question[], part: QType, g: string) => qs.filter((q) => q.qtype === part && bhvOf(q.level) === g).length;
             const pts = (qs: Question[]) => qs.reduce((a, q) => a + Number(q.points || 0), 0);
             return (
               <>
@@ -3825,8 +3885,8 @@ function baseChapter(chapter: string): string {
                     <tbody>
                       {rows.map((r, i) => (
                         <tr key={r.lesson}><td>{i + 1}</td><td>{en ? lessonEnName(r.lesson) : r.chapter}</td><td>{en ? lessonEnName(r.lesson) : r.lesson}</td>
-                          <td>{[...new Set(r.qs.map((q) => `${q.dang} (${bhvOf(q.level)})`))].join('; ')}</td>
-                          <td>{QTYPES.flatMap((p) => ['Biết', 'Hiểu', 'VD'].map((g) => { const n = cnt(r.qs, p, g); return n ? `${n}${partCode[p]}-${en ? ({ 'Biết': 'Knowing', 'Hiểu': 'Understanding', 'VD': 'Applying' } as Record<string, string>)[g] : g}` : ''; })).filter(Boolean).join(', ')}</td></tr>
+                          <td>{[...new Set(r.qs.map((q) => `${q.dang} (${bhvLabel(bhvOf(q.level))})`))].join('; ')}</td>
+                          <td>{QTYPES.flatMap((p) => ['Biết', 'Hiểu', 'VD'].map((g) => { const n = cnt(r.qs, p, g); return n ? `${n}${partCode[p]}-${bhvLabel(g)}` : ''; })).filter(Boolean).join(', ')}</td></tr>
                       ))}
                     </tbody>
                   </table></div>
@@ -3941,7 +4001,7 @@ function baseChapter(chapter: string): string {
               <label>Lớp<input value={takeClassName} onChange={(e) => setTakeClassName(e.target.value)} placeholder="VD: 12A1" /></label>
               <button className="primary" onClick={() => void startTake()}>Vào làm bài</button>
             </div>
-            {takeExam && <p className="notice">{takeExam.title} · Mã đề {takeCodeIndex + 1} · Thời gian {takeAssignment?.duration_minutes ?? takeExam.duration_minutes ?? 45} phút</p>}
+            {takeExam && <p className="notice">{takeExam.title} · Mã đề {takeCodeIndex + 1} · Thời gian {takeAssignment?.duration_minutes ?? takeExam.duration_minutes ?? 45} phút{takeSecondsLeft !== null && !takeSubmitted ? ` · Còn lại ${String(Math.floor(takeSecondsLeft / 60)).padStart(2, '0')}:${String(takeSecondsLeft % 60).padStart(2, '0')}` : ''}</p>}
             {takeResult && <p className="notice">{takeResult}</p>}
           </section>
           {takeQuestions.map((q, i) => (
@@ -3956,7 +4016,7 @@ function baseChapter(chapter: string): string {
               {q.qtype === 'essay' && <label className="field">Bài làm tự luận<textarea rows={6} value={String(answers[String(q.id)] ?? '')} onChange={(e) => setAnswers({ ...answers, [String(q.id)]: e.target.value })} /></label>}
             </article>
           ))}
-          {takeQuestions.length > 0 && <button className="primary no-print" onClick={() => void submitTake()}>Nộp bài</button>}
+          {takeQuestions.length > 0 && <button className="primary no-print" disabled={takeSubmitted} onClick={() => void submitTake()}>{takeSubmitted ? 'Đã nộp bài' : 'Nộp bài'}</button>}
         </main>
       )}
 
@@ -3971,6 +4031,33 @@ function baseChapter(chapter: string): string {
           </div>
           {submissions.length > 0 && <p className="notice">Số bài nộp: {submissions.length} · Điểm trung bình: {(submissions.reduce((s, x) => s + Number(x.score ?? 0), 0) / submissions.length).toFixed(2)}</p>}
           <div className="tablewrap"><table><thead><tr><th>Học sinh</th><th>Lớp</th><th>Mã đề</th><th>Điểm</th><th>Tự luận</th><th>Trạng thái</th><th>Chấm tự luận</th></tr></thead><tbody>{submissions.map((s) => <tr key={s.id}><td>{s.student_name}</td><td>{s.class_name ?? ''}</td><td>{s.code_index + 1}</td><td>{s.score ?? '—'}</td><td>{s.essay_score ?? '—'}</td><td>{s.status ?? ''}</td><td><input type="number" step="0.25" value={essayScores[String(s.id)] ?? ''} onChange={(e) => setEssayScores({ ...essayScores, [String(s.id)]: e.target.value })} /> <button onClick={() => void gradeEssay(s)}>Lưu</button></td></tr>)}</tbody></table></div>
+        </main>
+      )}
+
+      {tab === 'news' && (
+        <main>
+          <section className="filters no-print">
+            <label>Tìm tin<input value={newsQuery} onChange={(e) => setNewsQuery(e.target.value)} placeholder="Nhập từ khóa…" /></label>
+          </section>
+          {NEWS_ITEMS.filter((n) => !newsQuery.trim() || `${n.title} ${n.desc} ${n.tag}`.toLowerCase().includes(newsQuery.trim().toLowerCase())).map((n) => (
+            <article className="card" key={n.title}>
+              <p className="meta">{n.date} · {n.tag}</p>
+              <h2>{n.title}</h2>
+              <p>{n.desc}</p>
+              <a href={n.url} target="_blank" rel="noreferrer">Đọc tại nguồn Bộ GDĐT</a>
+            </article>
+          ))}
+          {NEWS_ITEMS.filter((n) => !newsQuery.trim() || `${n.title} ${n.desc} ${n.tag}`.toLowerCase().includes(newsQuery.trim().toLowerCase())).length === 0 && <section className="notice">Chưa có tin khớp từ khóa.</section>}
+          <section className="card">
+            <h3>Nguồn tin chính thức</h3>
+            {NEWS_SOURCES.map((src) => (
+              <article className="question" key={src.url}>
+                <p><strong>{src.title}</strong></p>
+                <p className="meta">{src.desc}</p>
+                <a href={src.url} target="_blank" rel="noreferrer">Mở nguồn</a>
+              </article>
+            ))}
+          </section>
         </main>
       )}
 

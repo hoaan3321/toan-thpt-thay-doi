@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 
+const attempts = new Map();
+
 function supabaseConfig() {
   return {
     url: (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, ''),
@@ -45,8 +47,18 @@ export default async function handler(req, res) {
   const email = String(body.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { res.status(400).json({ error: 'Email chưa đúng định dạng.' }); return; }
   const origin = String(req.headers.origin || '');
+  // Chống spam đặt lại mật khẩu: tối đa 3 lần/15 phút cho mỗi email + IP.
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const attemptKey = `${email}|${ip}`;
+  const now = Date.now();
+  const recent = (attempts.get(attemptKey) || []).filter((t) => now - t < 15 * 60000);
+  if (recent.length >= 3) { res.status(200).json({ ok: true, mode: 'generic' }); return; }
+  recent.push(now);
+  attempts.set(attemptKey, recent);
+  if (attempts.size > 5000) { for (const [k, v] of attempts) { if (!v.some((t) => now - t < 15 * 60000)) attempts.delete(k); } }
 
-  const lookup = await fetch(`${cfg.url}/rest/v1/profiles?select=user_id,email&email=ilike.${encodeURIComponent(email)}&limit=1`, {
+  // eq (không ilike): ký tự _/% trong email gửi lên không được khớp wildcard sang tài khoản khác.
+  const lookup = await fetch(`${cfg.url}/rest/v1/profiles?select=user_id,email&email=eq.${encodeURIComponent(email)}&limit=1`, {
     headers: { apikey: cfg.serviceKey, Authorization: `Bearer ${cfg.serviceKey}` },
   });
   const rows = lookup.ok ? await lookup.json().catch(() => []) : [];
@@ -61,6 +73,27 @@ export default async function handler(req, res) {
   }
 
   const password = tempPassword();
+  // Gửi email trước, đặt mật khẩu sau: nếu gửi mail lỗi thì mật khẩu cũ vẫn dùng được,
+  // người dùng không bị khóa tài khoản vì một mật khẩu tạm không tới tay.
+  try {
+    const transporter = nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.port === 465,
+      auth: { user: smtp.user, pass: smtp.pass },
+    });
+    await transporter.sendMail({
+      from: `"Toán Thầy Đôi - Love Math" <${smtp.from}>`,
+      to: email,
+      subject: 'Mật khẩu tạm thời - Toán Thầy Đôi - Love Math',
+      text: `Mật khẩu tạm thời của bạn là: ${password}\n\nHãy đăng nhập bằng mật khẩu tạm thời này. Ngay sau khi đăng nhập, hệ thống sẽ yêu cầu bạn đổi sang mật khẩu mới. Không chia sẻ mật khẩu tạm thời cho người khác.`,
+    });
+  } catch {
+    await sendRecoveryLink(cfg, email, origin);
+    res.status(200).json({ ok: true, mode: 'recovery_link' });
+    return;
+  }
+
   const adminUpdate = await fetch(`${cfg.url}/auth/v1/admin/users/${profile.user_id}`, {
     method: 'PUT',
     headers: { apikey: cfg.serviceKey, Authorization: `Bearer ${cfg.serviceKey}`, 'Content-Type': 'application/json' },
@@ -78,22 +111,5 @@ export default async function handler(req, res) {
     body: JSON.stringify({ must_change_password: true }),
   });
 
-  try {
-    const transporter = nodemailer.createTransport({
-      host: smtp.host,
-      port: smtp.port,
-      secure: smtp.port === 465,
-      auth: { user: smtp.user, pass: smtp.pass },
-    });
-    await transporter.sendMail({
-      from: `"Toán Thầy Đôi - Love Math" <${smtp.from}>`,
-      to: email,
-      subject: 'Mật khẩu tạm thời - Toán Thầy Đôi - Love Math',
-      text: `Mật khẩu tạm thời của bạn là: ${password}\n\nHãy đăng nhập bằng mật khẩu tạm thời này. Ngay sau khi đăng nhập, hệ thống sẽ yêu cầu bạn đổi sang mật khẩu mới. Không chia sẻ mật khẩu tạm thời cho người khác.`,
-    });
-    res.status(200).json({ ok: true, mode: 'temp_password' });
-  } catch {
-    await sendRecoveryLink(cfg, email, origin);
-    res.status(200).json({ ok: true, mode: 'recovery_link' });
-  }
+  res.status(200).json({ ok: true, mode: 'temp_password' });
 }

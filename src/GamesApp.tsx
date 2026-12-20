@@ -9,17 +9,20 @@ interface EnglishQuestion { id: number; grade: number; lesson_vi: string; level:
 export default function GamesApp() {
   const [session, setSession] = useState<AuthSession | null>(null);
   const [hasEnglish, setHasEnglish] = useState(false);
-  const [schoolLevel, setSchoolLevel] = useState<string>('thpt');
+  const [access, setAccess] = useState<'loading' | 'ok' | 'locked'>('loading');
+  const [schoolLevel, setSchoolLevel] = useState<string>('high');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const levelGrades = (SCHOOL_LEVELS.find((l) => l.key === schoolLevel) ?? SCHOOL_LEVELS[2]).grades as unknown as number[];
-  useEffect(() => { const sess = getSession(); setSession(sess); if (sess?.user?.id) { void (async () => { try { const p = eqParams({ user_id: sess.user!.id }); p.set('select', '*'); const rows = await supabaseGet<{ role: string; full_access: boolean; english_access: boolean; trial_ends_at: string }[]>('profiles', p, true); const pr = rows[0]; setHasEnglish(!!pr && (pr.role === 'admin' || pr.full_access || pr.english_access || new Date(pr.trial_ends_at).getTime() > Date.now())); } catch { /* ignore */ } })(); } }, []);
+  useEffect(() => { const sess = getSession(); setSession(sess); if (!sess?.user?.id) { setAccess('locked'); return; } void (async () => { try { const p = eqParams({ user_id: sess.user!.id }); p.set('select', '*'); const rows = await supabaseGet<{ role: string; full_access: boolean; english_access: boolean; trial_ends_at: string }[]>('profiles', p, true); const pr = rows[0]; const full = !!pr && (pr.role === 'admin' || pr.full_access || new Date(pr.trial_ends_at).getTime() > Date.now()); setHasEnglish(full || !!pr?.english_access); setAccess(full ? 'ok' : 'locked'); } catch { setAccess('locked'); } })(); }, []);
   function correctIndexOf(correct: string, options: string[]): number {
     const c = String(correct || '').trim();
-    const m = c.match(/^[A-D]/i);
-    if (m) return 'ABCD'.indexOf(m[0].toUpperCase());
-    const norm = (x: string) => x.replace(/^[A-D][.)]\s*/i, '').replace(/\$/g, '').trim().toLowerCase();
-    const idx = options.findIndex((o) => norm(o) === norm(c) || norm(o).includes(norm(c)) || norm(c).includes(norm(o)));
+    const m = c.match(/^([A-D])(?:[.)\s:]|$)/i);
+    if (m && 'ABCD'.indexOf(m[1].toUpperCase()) < options.length) return 'ABCD'.indexOf(m[1].toUpperCase());
+    const norm = (x: string) => x.replace(/^[A-D][.)]\s*/i, '').replace(/\$/g, '').replace(/\s+/g, '').trim().toLowerCase();
+    const nc = norm(c);
+    let idx = options.findIndex((o) => norm(o) === nc);
+    if (idx < 0 && nc.length >= 3) idx = options.findIndex((o) => norm(o).length >= 3 && (norm(o).includes(nc) || nc.includes(norm(o))));
     return idx >= 0 ? idx : 0;
   }
 const [gameModeId, setGameModeId] = useState<string>('tug');
@@ -89,7 +92,7 @@ const [gameModeId, setGameModeId] = useState<string>('tug');
       const parts = line.split(/\s*(?:\||\t|;)\s*/).map((x) => x.trim()).filter(Boolean);
       if (parts.length < 3) return null;
       const content = parts[0]; const options = parts.slice(1, 5); const ansRaw = parts[5] ?? options[0]; const explanation = parts[6] ?? `Đáp án đúng: ${ansRaw}`;
-      const letter = ansRaw.match(/^[A-D]/i)?.[0]?.toUpperCase(); const correctIndex = letter ? 'ABCD'.indexOf(letter) : Math.max(0, options.findIndex((o) => o.toLowerCase() === ansRaw.toLowerCase()));
+      const letter = ansRaw.match(/^([A-D])(?:[.)\s:]|$)/i)?.[1]?.toUpperCase(); const correctIndex = letter ? 'ABCD'.indexOf(letter) : Math.max(0, options.findIndex((o) => o.toLowerCase() === ansRaw.toLowerCase()));
       return { content, options, correctIndex: Math.min(Math.max(correctIndex, 0), options.length - 1), explanation, meta: 'Bộ câu hỏi tự tạo' } as GameQ;
     }).filter((x): x is GameQ => !!x && x.options.length >= 2);
   }
@@ -153,12 +156,14 @@ function finishGame(score: number, correct: number) {
       if (tugMode === 'common') {
         if (gameIdx + 1 >= gameQs.length) { finishGame(Math.abs(pull) * 100, gameIdx + 1); return; }
         setGameIdx(gameIdx + 1);
-      } else if (team === 0) setTugA(tugA + 1); else setTugB(tugB + 1);
+      } else {
+        if (team === 0) setTugA(tugA + 1); else setTugB(tugB + 1);
+        if (tugA + tugB + 1 >= gameQs.length) finishGame(Math.abs(pull) * 100, tugA + tugB + 1);
+      }
     } else {
       playSound('wrong');
       if (team === 0) setFreezeA(tugFreezeSec); else setFreezeB(tugFreezeSec);
     }
-    if (tugMode === 'separate' && tugA + tugB + 1 >= gameQs.length) finishGame(Math.abs(tugPull) * 100, tugA + tugB + 1);
   }
   function answerVersus(player: 0 | 1, i: number) {
     if (gameDone || vsLock[player] || !gameQs[gameIdx]) return;
@@ -390,13 +395,14 @@ useEffect(() => {
             {error && <p className="notice">{error}</p>}
       {loading && <p className="muted">Đang tải câu hỏi…</p>}
 <main className="no-print">
-          {view === 'home' && <>
+          {access !== 'ok' && <section className="card"><h2>🎮 Trò chơi Toán học</h2>{access === 'loading' ? <p className="muted">Đang kiểm tra tài khoản…</p> : <><p>Trò chơi thuộc bản full tính năng. Bạn đăng nhập ở trang chính (tài khoản còn hạn dùng thử/full) rồi mở lại trang trò chơi nhé.</p><div className="filters"><a className="primary button-link" href="/">Về trang chính để đăng nhập / gia hạn</a></div></>}</section>}
+          {access === 'ok' && view === 'home' && <>
             <section className="games-hero"><h2>🎮 Trò chơi & công cụ lớp học</h2><p>Chọn một trò chơi hoặc công cụ để bắt đầu. Câu hỏi lấy từ ngân hàng Toán hoặc bộ câu hỏi tự tạo, theo cấp, lớp, bài và mức độ.</p></section>
             <div className="catalog-tools"><input value={catalogSearch} onChange={(e) => setCatalogSearch(e.target.value)} placeholder="Tìm trò chơi…" /><div className="filters">{[['all', 'Tất cả'], ['quiz', 'Khảo bài'], ['call', 'Gọi tên / quản lý lớp'], ['tool', 'Công cụ lớp học']].map(([v, l]) => <button key={v} className={catalogCat === v ? 'primary' : ''} onClick={() => setCatalogCat(v as typeof catalogCat)}>{l}</button>)}</div><label>Sắp xếp<select value={catalogSort} onChange={(e) => setCatalogSort(e.target.value as typeof catalogSort)}><option value="popular">Phổ biến</option><option value="name">Tên A–Z</option><option value="new">Mới nhất</option></select></label></div>
             <div className="tool-grid">{filteredTools.map((m, i) => <article key={m.id} className="tool-card" style={{ background: ['linear-gradient(135deg,#e0f2fe,#fef9c3)', 'linear-gradient(135deg,#fce7f3,#e0e7ff)', 'linear-gradient(135deg,#dcfce7,#fef9c3)', 'linear-gradient(135deg,#ffedd5,#fce7f3)'][i % 4] }}><span className="tool-badge">{i % 5 === 0 ? 'NỔI BẬT' : i % 7 === 0 ? 'MỚI' : ''}</span><span className="tool-scene"><GameArt id={m.id} /></span><strong>{m.name}</strong><small>{m.desc}</small>{gameBest[m.id] ? <small>Kỷ lục: {gameBest[m.id]}</small> : null}<button className="primary" onClick={() => { setToolId(m.id); if (m.game) setGameModeId(m.id); setView('setup'); }}>Bắt đầu</button></article>)}</div>
             {!filteredTools.length && <p className="notice">Chưa có trò chơi khớp bộ lọc.</p>}
           </>}
-          {view === 'setup' && <div className="setup-layout">
+          {access === 'ok' && view === 'setup' && <div className="setup-layout">
             <aside className="setup-side">
               <button onClick={() => setView('home')}>⬅️ Tất cả trò chơi</button>
               <section className="card"><h3>Bài học của tôi</h3><p className="muted">{selectedTool.icon} {selectedTool.name}</p><p className="muted">{gradeLabel(gameGrade)} • {gameLesson || 'Tất cả bài'} • {gameLevel || 'Mọi mức độ'}</p></section>
@@ -434,11 +440,11 @@ useEffect(() => {
               </section>
             </div>
           </div>}
-          {view === 'play' && <div className="play-bar"><button onClick={() => setView('setup')}>⬅️ Thoát</button><strong>{selectedTool.icon} {selectedTool.name}</strong><span>Câu {Math.min(gameIdx + 1, Math.max(1, gameQs.length))}/{gameQs.length || 6} • Điểm: {gameScore} • ⏳ {gameModeId === 'tug' ? tugQuestionLeft : gameTimeLeft}s</span><button onClick={() => setSoundOn(!soundOn)}>{soundOn ? '🔊 Âm thanh' : '🔇 Âm thanh'}</button><button onClick={() => setView('setup')}>⚙️ Cài đặt</button><button onClick={() => document.documentElement.requestFullscreen?.()}>⛶ Toàn màn hình</button></div>}
+          {access === 'ok' && view === 'play' && <div className="play-bar"><button onClick={() => setView('setup')}>⬅️ Thoát</button><strong>{selectedTool.icon} {selectedTool.name}</strong><span>Câu {Math.min(gameIdx + 1, Math.max(1, gameQs.length))}/{gameQs.length || 6} • Điểm: {gameScore} • ⏳ {gameModeId === 'tug' ? tugQuestionLeft : gameTimeLeft}s</span><button onClick={() => setSoundOn(!soundOn)}>{soundOn ? '🔊 Âm thanh' : '🔇 Âm thanh'}</button><button onClick={() => setView('setup')}>⚙️ Cài đặt</button><button onClick={() => document.documentElement.requestFullscreen?.()}>⛶ Toàn màn hình</button></div>}
 
           
           <div className="grid">
-            {view === 'setup' && toolId === 'names' && <section className="card">
+            {access === 'ok' && view === 'setup' && toolId === 'names' && <section className="card">
               <h3>🎡 Gọi tên ngẫu nhiên</h3>
               <div className="filters">{[['wheel', 'Vòng quay'], ['duck', 'Đua vịt'], ['marble', 'Đua bi'], ['catch', 'Bắt vịt 3D'], ['ferry', 'Người lái đò'], ['lens', 'Ống kính may mắn'], ['pair', 'Ghép cặp']].map(([v, l]) => <button key={v} className={nameStyle === v ? 'primary' : ''} onClick={() => setNameStyle(v)}>{l}</button>)}</div>
               <textarea value={nameList} onChange={(e) => setNameList(e.target.value)} placeholder="Nhập danh sách học sinh, mỗi tên một dòng" rows={4} style={{ width: '100%' }} />
@@ -450,7 +456,7 @@ useEffect(() => {
               {nameStyle === 'ferry' && <div style={{ fontSize: 44 }}>🛶 🌊</div>}
               {nameStyle === 'lens' && <div style={{ fontSize: 44 }}>🔍 ✨</div>}
             </section>}
-            {view === 'setup' && toolId === 'timer' && <section className="card">
+            {access === 'ok' && view === 'setup' && toolId === 'timer' && <section className="card">
               <h3>⏱️ Đồng hồ đếm ngược lớp học</h3>
               <div className="filters">{[['⏰', 'Vòng tròn'], ['🔢', 'Số lật'], ['💡', 'Đèn LED'], ['⏰', 'Báo thức'], ['💣', 'Bom hẹn giờ'], ['⏳', 'Đồng hồ cát'], ['🕯️', 'Ngọn nến'], ['🏎️', 'Đường đua'], ['🍕', 'Pizza'], ['🚀', 'Tên lửa']].map(([ic, l]) => <button key={l} className={timerStyle === ic ? 'primary' : ''} onClick={() => setTimerStyle(ic)}>{ic} {l}</button>)}</div>
               <p className="big">{timerStyle} {String(Math.floor(classTimer / 60)).padStart(2, '0')}:{String(classTimer % 60).padStart(2, '0')}</p>
@@ -459,32 +465,32 @@ useEffect(() => {
           </div>
           
           <div className="grid">
-            {view === 'setup' && toolId === 'mindmap' && <section className="card"><h3>🧠 Sơ đồ tư duy</h3><div className="filters"><input value={mindCenter} onChange={(e) => setMindCenter(e.target.value)} placeholder="Chủ đề trung tâm" /><input value={mindInput} onChange={(e) => setMindInput(e.target.value)} placeholder="Ý nhánh" /><button className="primary" onClick={() => { if (mindInput.trim()) { setMindBranches([...mindBranches, mindInput.trim()]); setMindInput(''); } }}>Thêm nhánh</button></div><div className="mindmap"><strong>{mindCenter}</strong>{mindBranches.map((b, i) => <span key={i} className="mind-branch">{b}</span>)}</div></section>}
-            {view === 'setup' && toolId === 'gallery' && <section className="card"><h3>🖼️ Phòng tranh 3D</h3><div className="gallery3d" style={{ transform: `perspective(600px) rotateY(${galleryAngle}deg)` }}><span>🖼️</span><span>📐</span><span>🔺</span><span>⭕</span></div><div className="filters"><button onClick={() => setGalleryAngle(galleryAngle - 30)}>⬅️ Quay trái</button><button onClick={() => setGalleryAngle(galleryAngle + 30)}>Quay phải ➡️</button></div></section>}
-            {view === 'setup' && toolId === 'video' && <section className="card"><h3>🎬 Video tương tác</h3><input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="Dán link YouTube" style={{ width: '100%' }} /><input value={videoQ} onChange={(e) => setVideoQ(e.target.value)} placeholder="Câu hỏi dừng video" style={{ width: '100%' }} />{videoUrl.includes('youtube') || videoUrl.includes('youtu.be') ? <iframe title="Video tương tác" src={`https://www.youtube.com/embed/${(videoUrl.match(/(?:v=|youtu\.be\/)([\w-]{6,})/) ?? [])[1] ?? ''}`} style={{ width: '100%', height: 220, border: 0 }} allowFullScreen /> : null}{videoQ && <p className="notice">❓ {videoQ}</p>}</section>}
-            {view === 'setup' && toolId === 'image' && <section className="card"><h3>🖼️ Ảnh tương tác</h3><input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="Link ảnh" style={{ width: '100%' }} /><input value={imageQ} onChange={(e) => setImageQ(e.target.value)} placeholder="Câu hỏi tại điểm chạm" style={{ width: '100%' }} />{imageUrl && <div className="image-hotspot" onClick={() => setImageShowQ(true)}><img src={imageUrl} alt="Ảnh tương tác" /><span>📍</span></div>}{imageShowQ && imageQ && <p className="notice">❓ {imageQ}</p>}</section>}
-            {view === 'setup' && toolId === 'noise' && <section className="card"><h3>🐉 Rồng ngủ quản lý lớp</h3><p style={{ fontSize: 54 }}>{noise > 60 ? '🐲 Rồng thức giấc!' : '🐉 Rồng đang ngủ…'}</p><input type="range" min={0} max={100} value={noise} onChange={(e) => setNoise(Number(e.target.value))} style={{ width: '100%' }} /><p className="muted">Kéo thanh mức ồn của lớp: trên 60 rồng thức giấc.</p></section>}
-            {view === 'setup' && toolId === 'crossword' && <section className="card"><h3>🔎 Ô chữ tìm từ khóa</h3><div className="wordfind">{'TOANXYZHOCABCDEF'.split('').map((ch, i) => <button key={i} className={wordFound.includes(i) ? 'primary' : ''} onClick={() => setWordFound(wordFound.includes(i) ? wordFound.filter((x) => x !== i) : [...wordFound, i])}>{ch}</button>)}</div><p className="muted">Tìm và bấm các chữ của từ “TOAN HOC”.</p></section>}
-            {view === 'setup' && toolId === 'custom' && <section className="card"><h3>🧩 Game tự tạo</h3><textarea value={customHtml} onChange={(e) => setCustomHtml(e.target.value)} placeholder="Dán mã HTML của game" rows={4} style={{ width: '100%' }} /><button className="primary" onClick={() => setCustomRun(true)}>Chạy game</button>{customRun && customHtml && <iframe title="Game tự tạo" sandbox="allow-scripts" srcDoc={customHtml} style={{ width: '100%', height: 260, border: '1px solid #ddd' }} />}</section>}
-            {view === 'setup' && toolId === 'journey' && <section className="card"><h3>🗺️ Hành trình học tập</h3><div className="journey">{['Chặng 1', 'Chặng 2', 'Chặng 3', 'Chặng 4', 'Đích'].map((st, i) => <span key={st} className={i <= Math.floor(gameCorrect / 3) ? 'journey-done' : ''}>{i <= Math.floor(gameCorrect / 3) ? '✅' : '⭐'} {st}</span>)}</div><p className="muted">Trả lời đúng trong các trò chơi để tiến chặng.</p></section>}
-            {view === 'setup' && toolId === 'ocean' && <section className="card ocean-card"><h3>🐠 Đại Dương Toán Học</h3><p className="muted">Bấm sinh vật biển đang bơi để mở câu hỏi. Trả lời đúng nhận sao. Sao hiện có: <strong>{oceanStars}</strong></p><div className="filters"><button className="primary" onClick={() => { setOceanIdx(-1); setOceanPicked(null); void startGame('paced'); }}>Tải câu hỏi đại dương</button></div><div className="ocean-scene">{['🐠', '🐙', '🦀', '🐢', '🦈', '🐬'].map((c, i) => <button key={i} className="ocean-creature" style={{ top: `${12 + (i % 3) * 28}%`, animationDelay: `${i * 0.7}s` }} disabled={!gameQs.length} onClick={() => { setOceanIdx(i % gameQs.length); setOceanPicked(null); playSound('click'); }}>{c}</button>)}<span className="ocean-bubble b1">🫧</span><span className="ocean-bubble b2">🫧</span><span className="ocean-sand">🐚 ⭐ 🐚</span></div>{oceanIdx >= 0 && gameQs[oceanIdx] && <div className="ocean-qbox"><MathText text={gameQs[oceanIdx].content} /><div className="modal-answers">{gameQs[oceanIdx].options.map((op, i) => <button key={i} disabled={oceanPicked !== null} className={oceanPicked !== null && i === gameQs[oceanIdx].correctIndex ? 'correct' : oceanPicked === i ? 'wrong' : ''} onClick={() => { setOceanPicked(i); if (i === gameQs[oceanIdx].correctIndex) { playSound('correct'); setOceanStars(oceanStars + 1); } else playSound('wrong'); }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div>{oceanPicked !== null && <p>{oceanPicked === gameQs[oceanIdx].correctIndex ? '⭐ Nhận được 1 sao!' : 'Chưa đúng, thử sinh vật khác nhé.'} <MathText text={gameQs[oceanIdx].explanation} /></p>}</div>}</section>}
+            {access === 'ok' && view === 'setup' && toolId === 'mindmap' && <section className="card"><h3>🧠 Sơ đồ tư duy</h3><div className="filters"><input value={mindCenter} onChange={(e) => setMindCenter(e.target.value)} placeholder="Chủ đề trung tâm" /><input value={mindInput} onChange={(e) => setMindInput(e.target.value)} placeholder="Ý nhánh" /><button className="primary" onClick={() => { if (mindInput.trim()) { setMindBranches([...mindBranches, mindInput.trim()]); setMindInput(''); } }}>Thêm nhánh</button></div><div className="mindmap"><strong>{mindCenter}</strong>{mindBranches.map((b, i) => <span key={i} className="mind-branch">{b}</span>)}</div></section>}
+            {access === 'ok' && view === 'setup' && toolId === 'gallery' && <section className="card"><h3>🖼️ Phòng tranh 3D</h3><div className="gallery3d" style={{ transform: `perspective(600px) rotateY(${galleryAngle}deg)` }}><span>🖼️</span><span>📐</span><span>🔺</span><span>⭕</span></div><div className="filters"><button onClick={() => setGalleryAngle(galleryAngle - 30)}>⬅️ Quay trái</button><button onClick={() => setGalleryAngle(galleryAngle + 30)}>Quay phải ➡️</button></div></section>}
+            {access === 'ok' && view === 'setup' && toolId === 'video' && <section className="card"><h3>🎬 Video tương tác</h3><input value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="Dán link YouTube" style={{ width: '100%' }} /><input value={videoQ} onChange={(e) => setVideoQ(e.target.value)} placeholder="Câu hỏi dừng video" style={{ width: '100%' }} />{videoUrl.includes('youtube') || videoUrl.includes('youtu.be') ? <iframe title="Video tương tác" src={`https://www.youtube.com/embed/${(videoUrl.match(/(?:v=|youtu\.be\/)([\w-]{6,})/) ?? [])[1] ?? ''}`} style={{ width: '100%', height: 220, border: 0 }} allowFullScreen /> : null}{videoQ && <p className="notice">❓ {videoQ}</p>}</section>}
+            {access === 'ok' && view === 'setup' && toolId === 'image' && <section className="card"><h3>🖼️ Ảnh tương tác</h3><input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="Link ảnh" style={{ width: '100%' }} /><input value={imageQ} onChange={(e) => setImageQ(e.target.value)} placeholder="Câu hỏi tại điểm chạm" style={{ width: '100%' }} />{imageUrl && <div className="image-hotspot" onClick={() => setImageShowQ(true)}><img src={imageUrl} alt="Ảnh tương tác" /><span>📍</span></div>}{imageShowQ && imageQ && <p className="notice">❓ {imageQ}</p>}</section>}
+            {access === 'ok' && view === 'setup' && toolId === 'noise' && <section className="card"><h3>🐉 Rồng ngủ quản lý lớp</h3><p style={{ fontSize: 54 }}>{noise > 60 ? '🐲 Rồng thức giấc!' : '🐉 Rồng đang ngủ…'}</p><input type="range" min={0} max={100} value={noise} onChange={(e) => setNoise(Number(e.target.value))} style={{ width: '100%' }} /><p className="muted">Kéo thanh mức ồn của lớp: trên 60 rồng thức giấc.</p></section>}
+            {access === 'ok' && view === 'setup' && toolId === 'crossword' && <section className="card"><h3>🔎 Ô chữ tìm từ khóa</h3><div className="wordfind">{'TOANXYZHOCABCDEF'.split('').map((ch, i) => <button key={i} className={wordFound.includes(i) ? 'primary' : ''} onClick={() => setWordFound(wordFound.includes(i) ? wordFound.filter((x) => x !== i) : [...wordFound, i])}>{ch}</button>)}</div><p className="muted">Tìm và bấm các chữ của từ “TOAN HOC”.</p></section>}
+            {access === 'ok' && view === 'setup' && toolId === 'custom' && <section className="card"><h3>🧩 Game tự tạo</h3><textarea value={customHtml} onChange={(e) => setCustomHtml(e.target.value)} placeholder="Dán mã HTML của game" rows={4} style={{ width: '100%' }} /><button className="primary" onClick={() => setCustomRun(true)}>Chạy game</button>{customRun && customHtml && <iframe title="Game tự tạo" sandbox="allow-scripts" srcDoc={customHtml} style={{ width: '100%', height: 260, border: '1px solid #ddd' }} />}</section>}
+            {access === 'ok' && view === 'setup' && toolId === 'journey' && <section className="card"><h3>🗺️ Hành trình học tập</h3><div className="journey">{['Chặng 1', 'Chặng 2', 'Chặng 3', 'Chặng 4', 'Đích'].map((st, i) => <span key={st} className={i <= Math.floor(gameCorrect / 3) ? 'journey-done' : ''}>{i <= Math.floor(gameCorrect / 3) ? '✅' : '⭐'} {st}</span>)}</div><p className="muted">Trả lời đúng trong các trò chơi để tiến chặng.</p></section>}
+            {access === 'ok' && view === 'setup' && toolId === 'ocean' && <section className="card ocean-card"><h3>🐠 Đại Dương Toán Học</h3><p className="muted">Bấm sinh vật biển đang bơi để mở câu hỏi. Trả lời đúng nhận sao. Sao hiện có: <strong>{oceanStars}</strong></p><div className="filters"><button className="primary" onClick={() => { setOceanIdx(-1); setOceanPicked(null); void startGame('paced'); }}>Tải câu hỏi đại dương</button></div><div className="ocean-scene">{['🐠', '🐙', '🦀', '🐢', '🦈', '🐬'].map((c, i) => <button key={i} className="ocean-creature" style={{ top: `${12 + (i % 3) * 28}%`, animationDelay: `${i * 0.7}s` }} disabled={!gameQs.length} onClick={() => { setOceanIdx(i % gameQs.length); setOceanPicked(null); playSound('click'); }}>{c}</button>)}<span className="ocean-bubble b1">🫧</span><span className="ocean-bubble b2">🫧</span><span className="ocean-sand">🐚 ⭐ 🐚</span></div>{oceanIdx >= 0 && gameQs[oceanIdx] && <div className="ocean-qbox"><MathText text={gameQs[oceanIdx].content} /><div className="modal-answers">{gameQs[oceanIdx].options.map((op, i) => <button key={i} disabled={oceanPicked !== null} className={oceanPicked !== null && i === gameQs[oceanIdx].correctIndex ? 'correct' : oceanPicked === i ? 'wrong' : ''} onClick={() => { setOceanPicked(i); if (i === gameQs[oceanIdx].correctIndex) { playSound('correct'); setOceanStars(oceanStars + 1); } else playSound('wrong'); }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div>{oceanPicked !== null && <p>{oceanPicked === gameQs[oceanIdx].correctIndex ? '⭐ Nhận được 1 sao!' : 'Chưa đúng, thử sinh vật khác nhé.'} <MathText text={gameQs[oceanIdx].explanation} /></p>}</div>}</section>}
           </div>
 
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'abc' && gameQs[gameIdx] && <section className="abc-screen"><div className="abc-phone">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'abc' && gameQs[gameIdx] && <section className="abc-screen"><div className="abc-phone">
             <div className="abc-top"><span>Câu {gameIdx + 1}/{gameQs.length}</span><span>🔊</span></div>
             <div className="abc-question"><MathText text={gameQs[gameIdx].content} /></div>
             <div className="abc-answers">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={gamePicked !== null} className={gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'correct' : ''} onClick={() => answerGame(i)}><span className="abc-pose">{['💪', '🙋', '🤸', '🧍'][i % 4]}</span><span><MathText text={op} /><small>{['Gồng tay trái', 'Giơ tay trái', 'Dang ngang (chữ T)', 'Đứng thẳng'][i % 4]}</small></span></button>)}</div>
             <p className="abc-hint">Làm đúng động tác và giữ 1,5 giây — hoặc bấm chọn đáp án</p>
             {gamePicked !== null && <p>{gamePicked === gameQs[gameIdx].correctIndex ? '🎉 Đúng rồi!' : '😢 Chưa đúng.'} <MathText text={gameQs[gameIdx].explanation} /></p>}
           </div></section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'paper' && gameQs[gameIdx] && <section className="card paced-present">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'paper' && gameQs[gameIdx] && <section className="card paced-present">
             <p><strong>🃏 Chế Độ Giấy</strong> • Câu {gameIdx + 1}/{gameQs.length} • Học sinh giơ thẻ giấy A/B/C/D</p>
             <div className="paced-question"><MathText text={gameQs[gameIdx].content} /></div>
             <div className="grid">{gameQs[gameIdx].options.map((op, i) => <div key={i} className={`paced-option ${paperReveal && i === gameQs[gameIdx].correctIndex ? 'correct' : ''}`}><span style={{ fontSize: 40, fontWeight: 900 }}>{String.fromCharCode(65 + i)}</span><br /><MathText text={op} /><br /><button onClick={() => setPaperVotes(paperVotes.map((v, vi) => vi === i ? v + 1 : v))}>+1 thẻ</button> <strong>{paperVotes[i]}</strong></div>)}</div>
             {paperReveal && <p><MathText text={gameQs[gameIdx].explanation} /></p>}
             <div className="filters">{!paperReveal ? <button className="primary" onClick={() => { setPaperReveal(true); playSound('correct'); }}>Chốt đáp án</button> : <button className="primary" onClick={() => { setPaperReveal(false); setPaperVotes([0, 0, 0, 0]); nextGameQuestion(); }}>Câu tiếp theo</button>}<button onClick={() => window.print()}>In thẻ A/B/C/D</button></div><div className="paper-cards">{Array.from({ length: 20 }).map((_, i) => <span key={i} className="paper-card"><i>A</i><b>{i + 1}</b><i>B</i><i>C</i><i>D</i></span>)}</div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = tugMode === 'common' ? gameQs[gameIdx] : gameQs[tugA]; const qb = tugMode === 'common' ? gameQs[gameIdx] : gameQs[half + tugB]; const marker = 50 + tugPull * (36 / Math.max(1, tugWin)); const teamPanel = (team: 0 | 1, q: typeof qa, freeze: number) => <section className={`tug2-panel ${team === 0 ? 'blue' : 'red'}`}>
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tug' && (() => { const half = Math.ceil(gameQs.length / 2); const qa = tugMode === 'common' ? gameQs[gameIdx] : gameQs[tugA]; const qb = tugMode === 'common' ? gameQs[gameIdx] : gameQs[half + tugB]; const marker = 50 + tugPull * (36 / Math.max(1, tugWin)); const teamPanel = (team: 0 | 1, q: typeof qa, freeze: number) => <section className={`tug2-panel ${team === 0 ? 'blue' : 'red'}`}>
               <div className="tug2-question">{q ? <MathText text={q.content} /> : 'Hết câu hỏi'}</div>
               <div className="tug2-answers">{q?.options.map((op, i) => <button key={i} disabled={freeze > 0 || !tugStarted} onClick={() => answerTug(team, i)}><span className="tug2-badge">{String.fromCharCode(65 + i)}</span><MathText text={op} /></button>)}</div>
               {freeze > 0 && <div className="tug2-freeze"><strong>Đóng Băng!</strong><span>{freeze}</span><small>Phạt trả lời sai</small></div>}
@@ -509,7 +515,7 @@ useEffect(() => {
             </div>
             {!tugStarted && <div className="tug2-overlay"><div className="tug2-howto"><h3>Cách chơi</h3><ul><li>⏱️ 120 giây</li><li>🏆 Hơn {tugWin} bước thắng ngay</li><li>❓ {tugMode === 'common' ? 'Hai đội cùng một câu hỏi' : 'Mỗi đội 6 câu riêng'}</li><li>⏳ {tugQuestionSec} giây mỗi câu</li><li>❄️ Sai bị đóng băng {tugFreezeSec} giây</li></ul><div className="filters"><input value={teamNames[0]} onChange={(e) => setTeamNames([e.target.value, teamNames[1]])} /><input value={teamNames[1]} onChange={(e) => setTeamNames([teamNames[0], e.target.value])} /></div><button className="primary" onClick={() => setTugStarted(true)}>Bắt đầu</button></div></div>}
           </section>; })()}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'versus' && gameQs[gameIdx] && <section className="card">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'versus' && gameQs[gameIdx] && <section className="card">
             <p><strong>⚔️ Game Đối Kháng</strong> • Câu {gameIdx + 1}/{gameQs.length} • Người chơi 1: {vsScore[0]} • Người chơi 2: {vsScore[1]}</p>
             <div className="vs-steps">{Array.from({ length: vsWin * 2 + 1 }).map((_, i) => <span key={i} className={i === vsWin + vsPush ? "vs-marker" : ""}>{i === vsWin + vsPush ? "⚔️" : "·"}</span>)}</div><p className="muted">Đẩy đối thủ đủ {vsWin} bước để thắng</p>
             <MathText text={gameQs[gameIdx].content} />
@@ -518,14 +524,14 @@ useEffect(() => {
               <section className="card"><h3>Người chơi 2 {vsLock[1] ? '🔒 Bị khóa câu này' : ''}</h3><div className="filters">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={vsLock[1]} onClick={() => answerVersus(1, i)}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></section>
             </div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'mines' && gameQs[gameIdx] && <section className="mines-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'mines' && gameQs[gameIdx] && <section className="mines-screen">
             <div className="mines-top"><span className="mines-pill gold">ĐIỂM {gameScore}</span><span className="mines-lives">{[0, 1, 2].map((i) => <i key={i} className={i < gameLives ? 'on' : ''} />)}</span><span className="mines-pill">CÂU {gameIdx + 1}/{gameQs.length}</span></div>
             <div className="mines-cols">
               <div className="mines-qpanel"><small>CÂU HỎI</small><div className="mines-question"><MathText text={gameQs[gameIdx].content} /></div><div className="mines-soldier">🪖</div></div>
               <div className="mines-field">{(() => { const q = gameQs[gameIdx]; const distractors = q.options.map((op, i) => i).filter((i) => i !== q.correctIndex).slice(0, 2); const zones = [q.correctIndex, ...distractors].sort((a, b) => ((a * 7 + gameIdx * 3) % 5) - ((b * 7 + gameIdx * 3) % 5)); return zones.map((oi, zi) => <button key={zi} className={`mines-strip ${mineBoom === zi ? 'boom' : ''}`} onClick={() => answerMine(oi)}><span className="mines-badge">{['A', 'B', 'C'][zi]}</span><MathText text={q.options[oi] ?? ''} />{mineBoom === zi && <span className="mines-explosion">💥</span>}{mineSoldier === zi && <span className="mines-walker">🪖</span>}</button>); })()}</div>
             </div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'zombie' && gameQs[gameIdx] && <section className="zombie-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'zombie' && gameQs[gameIdx] && <section className="zombie-screen">
             <div className="zombie-top"><span className="zombie-pill">⭐ {gameScore}</span><span className="zombie-pill">Câu {gameIdx + 1}/{gameQs.length}</span></div>
             <div className="zombie-qcard"><MathText text={gameQs[gameIdx].content} /></div>
             <div className="zombie-field">
@@ -534,12 +540,12 @@ useEffect(() => {
             </div>
             {gamePicked !== null && <p>{gamePicked === gameQs[gameIdx].correctIndex ? '🎯 Bắn trúng!' : '😢 Bắn trượt.'} <MathText text={gameQs[gameIdx].explanation} /></p>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'turn' && gameQs[gameIdx] && <section className="turn-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'turn' && gameQs[gameIdx] && <section className="turn-screen">
             <div className="turn-map">{turnPos.map((pos, pi) => <div key={pi} className="turn-lane"><span>{['🔴', '🔵', '🟢', '🟡'][pi]} P{pi + 1}</span><div className="turn-path"><div className="turn-token" style={{ left: `${(pos / 19) * 94 + 2}%` }}>{['🔴', '🔵', '🟢', '🟡'][pi]}</div>{[4, 9, 14, 19].map((o) => <span key={o} className="turn-obstacle" style={{ left: `${(o / 19) * 94 + 2}%` }}>🚧</span>)}</div><span>{pos}/19</span></div>)}</div>
             <aside className="turn-panel"><h3>Game Theo Lượt</h3>{[0, 1, 2, 3].map((pi) => <p key={pi}>{['🔴', '🔵', '🟢', '🟡'][pi]} Người chơi {pi + 1} {turnPlayer === pi && <span className="turn-badge">Đến lượt</span>}</p>)}<div className="turn-dice">{dice ? ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][dice - 1] : '🎲'}</div><button className="primary turn-roll" disabled={turnPhase !== 'roll'} onClick={rollTurn}>TUNG XÚC XẮC</button></aside>
             {turnPhase === 'answer' && <div className="game-modal"><div className="game-modal-card"><h3>⚠️ Chướng ngại vật!</h3><MathText text={gameQs[gameIdx].content} /><div className="modal-answers">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={gamePicked !== null} className={gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'correct' : gamePicked === i ? 'wrong' : ''} onClick={() => answerTurn(i)}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></div></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'match' && <section className="match-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'match' && <section className="match-screen">
             <div className="match-top"><span className="flying-pill">Câu 1/1</span><span>Điểm: {gameScore}</span></div>
             <div className="match-cols">
               <div>{gameQs.slice(0, 4).map((q, i) => <button key={i} className={`match-card ${matchSel === i ? 'sel' : ''} ${matchChecked ? (matchDone.includes(i) ? 'ok' : 'bad') : ''}`} onClick={() => setMatchSel(i)}><MathText text={q.content} /></button>)}</div>
@@ -548,19 +554,19 @@ useEffect(() => {
             </div>
             <div className="filters"><button className="primary" disabled={matchDone.length < 4} onClick={() => { setMatchChecked(true); finishGame(matchDone.length * 25, matchDone.length); }}>Kiểm tra</button></div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'flashcards' && gameQs[gameIdx] && <section className="flash-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'flashcards' && gameQs[gameIdx] && <section className="flash-screen">
             <div className="flash-stage"><span className="flash-pile">Chưa thuộc<br />{gameIdx - flashKnown}</span>
             <div className={`flash-big ${flashFlipped ? 'flipped' : ''}`} onClick={() => setFlashFlipped(!flashFlipped)}>{flashFlipped ? <><p><MathText text={gameQs[gameIdx].options[gameQs[gameIdx].correctIndex] ?? ''} /></p><MathText text={gameQs[gameIdx].explanation} /></> : <><MathText text={gameQs[gameIdx].content} /><small>Bấm để lật thẻ</small></>}</div>
             <span className="flash-pile">Đã thuộc<br />{flashKnown}</span></div>
             {flashFlipped && <div className="filters"><button className="flash-no" onClick={() => answerFlash(false)}>Chưa chắc</button><button className="flash-yes" onClick={() => answerFlash(true)}>Đã hiểu</button></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'paced' && gameQs[gameIdx] && <section className="paced-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'paced' && gameQs[gameIdx] && <section className="paced-screen">
             <div className="paced-card"><small>Câu {gameIdx + 1}/{gameQs.length}</small><div className="paced-q"><MathText text={gameQs[gameIdx].content} /></div>
             <div className="paced-answers">{gameQs[gameIdx].options.map((op, i) => <div key={i} className={pacedReveal && i === gameQs[gameIdx].correctIndex ? 'correct' : ''}><MathText text={op} /></div>)}</div>
             {pacedReveal && <p><MathText text={gameQs[gameIdx].explanation} /></p>}</div>
             <div className="paced-controls"><button onClick={() => { if (gameIdx > 0) { setGameIdx(gameIdx - 1); setPacedReveal(false); } }}>⬅️</button>{!pacedReveal ? <button className="paced-reveal" onClick={() => { setPacedReveal(true); playSound('correct'); }}>HIỆN ĐÁP ÁN</button> : <button className="paced-reveal" onClick={() => { setPacedReveal(false); nextGameQuestion(); }}>CÂU TIẾP THEO</button>}<button onClick={() => document.documentElement.requestFullscreen?.()}>⛶</button></div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tilt' && gameQs[gameIdx] && (() => { const q = gameQs[gameIdx]; const distractor = q.options.findIndex((_, i) => i !== q.correctIndex); const pair = gameIdx % 2 === 0 ? [q.correctIndex, distractor] : [distractor, q.correctIndex]; return <section className="tilt-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'tilt' && gameQs[gameIdx] && (() => { const q = gameQs[gameIdx]; const distractor = q.options.findIndex((_, i) => i !== q.correctIndex); const pair = gameIdx % 2 === 0 ? [q.correctIndex, distractor] : [distractor, q.correctIndex]; return <section className="tilt-screen">
             <div className="tilt-top"><span className="tilt-pill">Câu {gameIdx + 1}/{gameQs.length}</span><span>Nghiêng đầu hoặc bấm chọn đáp án</span><span className="tilt-score ok">✓ {tiltRight}</span><span className="tilt-score bad">✗ {tiltWrong}</span></div>
             <div className="tilt-question"><MathText text={q.content} /></div>
             <div className="tilt-blocks">
@@ -570,37 +576,37 @@ useEffect(() => {
             </div>
             {tiltFb && <div className={`tilt-fb ${tiltFb}`}>{tiltFb === 'ok' ? '✓' : '✗'}<small>CÂU TIẾP…</small></div>}
           </section>; })()}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'puzzle' && <section className="puzzle-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'puzzle' && <section className="puzzle-screen">
             <div className="puzzle-board">{[0, 1, 2, 3, 4, 5].map((i) => <button key={i} className="puzzle-tile" style={{ background: puzzleOpen[i] ? 'linear-gradient(135deg,#fde68a,#f59e0b)' : ['#a855f7', '#3b82f6', '#f97316', '#ec4899', '#22c55e', '#ef4444'][i] }} disabled={puzzleOpen[i]} onClick={() => { setPuzzleTile(i); setPuzzleWrong(-1); }}>{puzzleOpen[i] ? '🌟' : i + 1}</button>)}</div>
             <div className="puzzle-progress"><div style={{ width: `${puzzleOpen.filter(Boolean).length * 100 / 6}%` }} /><span>Đã mở {puzzleOpen.filter(Boolean).length}/6</span></div>
             <button className="primary" onClick={() => setTrainMsg('Tên ảnh bí mật: Ngôi sao vàng')}>Giải mã tên ảnh</button>
             {trainMsg && gameModeId === 'puzzle' && <p className="notice">{trainMsg}</p>}
             {puzzleTile >= 0 && gameQs[puzzleTile] && <div className="game-modal"><div className="game-modal-card"><h3>Ô số {puzzleTile + 1}</h3><MathText text={gameQs[puzzleTile].content} /><div className="modal-answers">{gameQs[puzzleTile].options.map((op, i) => <button key={i} className={puzzleWrong === i ? 'wrong' : ''} onClick={() => { if (i === gameQs[puzzleTile].correctIndex) { playSound('correct'); const open = [...puzzleOpen]; open[puzzleTile] = true; setPuzzleOpen(open); setPuzzleTile(-1); setGameScore(Math.round(open.filter(Boolean).length * 100 / 6)); if (open.filter(Boolean).length >= 6) finishGame(100, 6); } else { playSound('wrong'); setPuzzleWrong(i); } }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div><button onClick={() => setPuzzleTile(-1)}>Đóng</button></div></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'train' && <section className="train-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'train' && <section className="train-screen">
             <div className="train-track"><span className="train-engine">🚂</span>{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className="train-slot">{trainPlaced[i] !== undefined ? '🚃' : i + 1}</span>)}</div>
             <div className="train-yard">{gameQs.slice(0, 6).map((q, i) => <button key={i} className="train-car" style={{ background: ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7', '#ec4899'][i] }} disabled={trainPlaced.includes(i)} onClick={() => setTrainPlaced([...trainPlaced, i])}><span>Toa {i + 1}</span><MathText text={q.options[q.correctIndex] ?? ''} /></button>)}</div>
             <div className="filters"><button onClick={() => setTrainMsg(`Gợi ý: toa tiếp theo là toa ${trainPlaced.length + 1}`)}>Gợi ý</button><button className="primary" disabled={trainPlaced.length < 6} onClick={() => { const ok = trainPlaced.every((v, i) => v === i); setTrainMsg(ok ? '🎉 Đoàn tàu hoàn chỉnh!' : 'Chưa đúng thứ tự, thử lại nhé.'); if (ok) finishGame(100, 6); }}>Kiểm tra</button><button onClick={() => { setTrainPlaced([]); setTrainMsg(''); }}>Xếp lại</button></div>
             {trainMsg && <p className="notice">{trainMsg}</p>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'flying' && gameQs[gameIdx] && (() => { const answer = (gameQs[gameIdx].options[gameQs[gameIdx].correctIndex] ?? '').replace(/\$/g, ''); const words = answer.split(/\s+/).filter(Boolean); const pool = [...words].sort((a, b) => a.localeCompare(b)); return <section className="flying-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'flying' && gameQs[gameIdx] && (() => { const answer = (gameQs[gameIdx].options[gameQs[gameIdx].correctIndex] ?? '').replace(/\$/g, ''); const words = answer.split(/\s+/).filter(Boolean); const pool = [...words].sort((a, b) => a.localeCompare(b)); return <section className="flying-screen">
             <div className="flying-top"><span className="flying-pill">Câu {gameIdx + 1}/{gameQs.length}</span><span>Bắt các từ ghép thành đáp án</span><span className="flying-pill">⏳ {gameTimeLeft}s</span></div>
             <div className="flying-question"><MathText text={gameQs[gameIdx].content} /></div>
             <div className="flying-field">{pool.map((w, i) => <button key={i} className="flying-word" style={{ background: ['#ec4899', '#3b82f6', '#22c55e', '#a855f7'][i % 4], animationDelay: `${i * 0.3}s` }} disabled={flyPicked.includes(w)} onClick={() => { playSound('click'); setFlyPicked([...flyPicked, w]); }}>{w}</button>)}</div>
             <div className="flying-bar">{words.map((_, i) => flyPicked[i] ? <button key={i} className="flying-chip" onClick={() => setFlyPicked(flyPicked.filter((_, x) => x !== i))}>{flyPicked[i]}</button> : <span key={i} className="flying-slot" />)}</div>
             <div className="filters"><button className="primary" disabled={flyPicked.length < words.length} onClick={() => { const ok = flyPicked.join(' ') === words.join(' '); if (ok) { playSound('correct'); setGameScore(gameScore + Math.round(100 / gameQs.length)); setGameCorrect(gameCorrect + 1); } else { playSound('wrong'); setGameScore(Math.max(0, Math.round(gameScore * 0.8))); } setTimeout(() => { setFlyPicked([]); if (gameIdx + 1 >= gameQs.length) finishGame(ok ? gameScore + Math.round(100 / gameQs.length) : Math.max(0, Math.round(gameScore * 0.8)), gameCorrect + (ok ? 1 : 0)); else setGameIdx(gameIdx + 1); }, 700); }}>Kiểm tra</button></div>
           </section>; })()}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'crossword' && <section className="cross-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'crossword' && <section className="cross-screen">
             <div className="cross-board">{gameQs.slice(0, 6).map((q, i) => <button key={i} className={`cross-row ${crossRow === i ? 'sel' : ''}`} disabled={crossDone.includes(i)} onClick={() => setCrossRow(i)}><span className="cross-num">{i + 1}</span>{'TOANHOC'.split('').slice(0, 5).map((ch, ci) => <span key={ci} className={ci === 2 ? 'cross-key' : 'cross-cell'}>{crossDone.includes(i) ? ch : ''}</span>)}</button>)}</div>
             {crossRow >= 0 && gameQs[crossRow] && <div className="cross-qbox"><MathText text={gameQs[crossRow].content} /><div className="modal-answers">{gameQs[crossRow].options.map((op, i) => <button key={i} className={puzzleWrong === i ? 'wrong' : ''} onClick={() => { if (i === gameQs[crossRow].correctIndex) { playSound('correct'); const done = [...crossDone, crossRow]; setCrossDone(done); setCrossRow(-1); setPuzzleWrong(-1); if (done.length >= 6) finishGame(100, 6); } else { playSound('wrong'); setPuzzleWrong(i); } }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'treasure' && <section className="treasure-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'treasure' && <section className="treasure-screen">
             <div className="treasure-map"><div className="hero-grid">{[0, 1, 2, 3, 4].map((y) => [0, 1, 2, 3, 4].map((x) => { const monsters: [number, number][] = [[1, 1], [3, 2], [2, 0], [4, 3]]; const mi = monsters.findIndex(([mx, my]) => mx === x && my === y); const isHero = heroPos[0] === x && heroPos[1] === y; return <span key={`${x}-${y}`} className={mi >= 0 && mi >= heroLetters ? 'monster-cell' : ''}>{isHero ? '🧑' : mi >= 0 && mi >= heroLetters ? '🐲' : x === 4 && y === 0 ? '💎' : '🌲'}</span>; }))}</div>
             <div className="filters"><button onClick={() => setHeroPos([heroPos[0], Math.max(0, heroPos[1] - 1)])}>⬆️</button><button onClick={() => setHeroPos([Math.max(0, heroPos[0] - 1), heroPos[1]])}>⬅️</button><button onClick={() => setHeroPos([Math.min(4, heroPos[0] + 1), heroPos[1]])}>➡️</button><button onClick={() => setHeroPos([heroPos[0], Math.min(4, heroPos[1] + 1)])}>⬇️</button><button className="primary" onClick={() => { const monsters: [number, number][] = [[1, 1], [3, 2], [2, 0], [4, 3]]; setHeroFight(monsters.findIndex(([mx, my]) => mx === heroPos[0] && my === heroPos[1])); }}>TẤN CÔNG</button></div></div>
             <aside className="treasure-panel"><p>🧑 Hộ chiếu người chơi</p><p>PV: {heroHp}</p><div className="treasure-hp"><div style={{ width: `${heroHp}%` }} /></div><p>{heroLetters}/4 từ khóa</p><p style={{ fontSize: 40 }}>{heroLetters >= 4 ? '🔓💎' : '🔒🧰'}</p><div className="treasure-letters">{'TOAN'.split('').map((ch, i) => <span key={i}>{i < heroLetters ? ch : '?'}</span>)}</div></aside>
             {heroFight >= 0 && gameQs[heroFight] && <div className="game-modal"><div className="game-modal-card"><p style={{ fontSize: 54, textAlign: 'center' }}>🐲</p><MathText text={gameQs[heroFight].content} /><div className="modal-answers">{gameQs[heroFight].options.map((op, i) => <button key={i} className={puzzleWrong === i ? 'wrong' : ''} onClick={() => { if (i === gameQs[heroFight].correctIndex) { playSound('correct'); const letters = heroLetters + 1; setHeroLetters(letters); setHeroFight(-1); setPuzzleWrong(-1); if (letters >= 4) finishGame(100, 4); } else { playSound('wrong'); setPuzzleWrong(i); setHeroHp(Math.max(0, heroHp - 25)); } }}>{String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div></div></div>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'stars' && gameQs[gameIdx] && <section className="stars-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'stars' && gameQs[gameIdx] && <section className="stars-screen">
             <div className="stars-top"><span className="stars-pill">🧑 {starScore[0]}⭐</span><span className="stars-clock">⏰ 2:00</span><span className="stars-pill">{starScore[1]}⭐ 🤖</span></div>
             <div className="stars-question"><MathText text={gameQs[gameIdx].content} /></div>
             <div className="stars-cols">
@@ -609,14 +615,14 @@ useEffect(() => {
               {[1].map((p) => <div key={p} className="stars-player"><div className="stars-camera">📷</div><div className="stars-answers">{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={starLock[1]} onClick={() => answerStars(1, i)}><small>✋ {i + 1} ngón</small><MathText text={op} /></button>)}</div></div>)}
             </div>
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'fruit' && gameQs[gameIdx] && <section className="fruit-screen">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && gameModeId === 'fruit' && gameQs[gameIdx] && <section className="fruit-screen">
             <div className="fruit-head"><div className="fruit-qcard"><small>Câu {gameIdx + 1}/{gameQs.length}</small><MathText text={gameQs[gameIdx].content} /><small>Điểm: {gameScore}/100</small></div>
             <div className="fruit-bands">{gameQs[gameIdx].options.map((op, i) => <span key={i} style={{ background: ['#22c55e', '#ef4444', '#eab308', '#a855f7'][i % 4] }}><MathText text={op} /></span>)}</div></div>
             <div className="fruit-field">{gameQs[gameIdx].options.map((op, i) => <button key={i} className="fruit-item" style={{ left: `${8 + i * 24}%`, animationDelay: `${i * 0.4}s` }} disabled={gamePicked !== null} onClick={() => answerGame(i)}>{['🍉', '🍅', '🍋', '🍇'][i % 4]}</button>)}</div>
             <p className="fruit-clock">⏳ {gameTimeLeft}s</p>
             {gamePicked !== null && <p>{gamePicked === gameQs[gameIdx].correctIndex ? '🎉 Chém trúng!' : '😢 Chưa đúng.'} <MathText text={gameQs[gameIdx].explanation} /></p>}
           </section>}
-          {view === 'play' && gameQs.length > 0 && !gameDone && !['tug', 'fruit', 'versus', 'mines', 'zombie', 'turn', 'match', 'flashcards', 'paced', 'tilt', 'abc', 'paper', 'stars', 'puzzle', 'train', 'flying', 'crossword', 'treasure'].includes(gameModeId) && gameQs[gameIdx] && (<section className="card">
+          {access === 'ok' && view === 'play' && gameQs.length > 0 && !gameDone && !['tug', 'fruit', 'versus', 'mines', 'zombie', 'turn', 'match', 'flashcards', 'paced', 'tilt', 'abc', 'paper', 'stars', 'puzzle', 'train', 'flying', 'crossword', 'treasure'].includes(gameModeId) && gameQs[gameIdx] && (<section className="card">
             <p><strong>{GAME_MODES.find((m) => m.id === gameModeId)?.icon} {GAME_MODES.find((m) => m.id === gameModeId)?.name}</strong> • Câu {gameIdx + 1}/{gameQs.length} • Điểm: {gameScore} • Chuỗi đúng: {gameStreak} 🔥 • Thời gian: {gameTimeLeft}s{gameLives < 90 ? ` • Mạng: ${gameLives} ❤️` : ''}</p>
             <div style={{ background: 'var(--border, #ddd)', borderRadius: 8, height: 10, overflow: 'hidden' }}><div style={{ width: `${((gameIdx + (gamePicked !== null ? 1 : 0)) / gameQs.length) * 100}%`, background: '#16a34a', height: '100%', transition: 'width .4s' }} /></div>
             <p className="muted">{gameQs[gameIdx].meta} • {GAME_MODES.find((m) => m.id === gameModeId)?.desc}</p>
@@ -634,7 +640,7 @@ useEffect(() => {
             <div className={gameModeId === 'fruit' ? 'fruit-options' : gameModeId === 'flying' ? 'bubble-options' : 'filters'}>{gameQs[gameIdx].options.map((op, i) => <button key={i} disabled={gamePicked !== null} className={gamePicked !== null && i === gameQs[gameIdx].correctIndex ? 'primary' : ''} style={{ fontSize: 17, padding: '12px 16px', borderRadius: 12, border: `2px solid ${['#ef4444', '#3b82f6', '#f59e0b', '#22c55e'][i % 4]}`, background: gamePicked !== null && i === gameQs[gameIdx].correctIndex ? '#bbf7d0' : gamePicked === i ? '#fecaca' : '#fff' }} onClick={() => answerGame(i)}>{gameModeId === 'fruit' ? ['🍉', '🍎', '🍇', '🍍'][i % 4] : ''} {String.fromCharCode(65 + i)}. <MathText text={op} /></button>)}</div>
             {gamePicked !== null && <p>{gamePicked === gameQs[gameIdx].correctIndex ? '🎉 Đúng rồi!' : '😢 Chưa đúng.'} <MathText text={gameQs[gameIdx].explanation} /></p>}
           </section>)}
-          {view === 'play' && gameDone && <section className="card"><h3>🏆 Kết thúc trò chơi</h3><p>Điểm: <strong>{gameScore}</strong> • Đúng {gameCorrect}/{gameQs.length} câu • Kỷ lục: {gameBest[gameModeId] ?? gameScore}</p><button className="primary" onClick={() => void startGame(gameModeId)}>Chơi lại</button></section>}
+          {access === 'ok' && view === 'play' && gameDone && <section className="card"><h3>🏆 Kết thúc trò chơi</h3><p>Điểm: <strong>{gameScore}</strong> • Đúng {gameCorrect}/{gameQs.length} câu • Kỷ lục: {gameBest[gameModeId] ?? gameScore}</p><button className="primary" onClick={() => void startGame(gameModeId)}>Chơi lại</button></section>}
         </main>
     </div>
   );
