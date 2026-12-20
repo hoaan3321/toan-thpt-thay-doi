@@ -890,6 +890,7 @@ export default function App() {
   const [dangByLesson, setDangByLesson] = useState<Record<string, { name: string; count: number }[]>>({});
   const [selectedDangs, setSelectedDangs] = useState<Record<string, string[]>>({});
   const [dangOpen, setDangOpen] = useState<string>('');
+  const [scopePercents, setScopePercents] = useState<Record<string, number>>({});
   const [scopeChapters, setScopeChapters] = useState<{ name: string; count: number }[]>([]);
   const [scopeLessons, setScopeLessons] = useState<{ name: string; base: string; count: number }[]>([]);
   const [numCodes, setNumCodes] = useState(4);
@@ -2134,6 +2135,10 @@ function baseChapter(chapter: string): string {
         }
         const qs: Question[] = [];
         const usedLessons = new Set<string>(); const usedDangs = new Set<string>();
+        const lessonCounts = new Map<string, number>();
+        const percentTargets = new Map<string, number>();
+        { const entries = Object.entries(scopePercents).filter(([, v]) => v > 0); const sum = entries.reduce((a, [, v]) => a + v, 0);
+          if (sum > 0) for (const [k, v] of entries) percentTargets.set(k, (v / sum) * totalPart); }
         const practical = /(thực tế|thực tiễn|một người|một học sinh|một cửa hàng|một công ty|một xưởng|một mảnh|một khu|một chiếc|một chiếc xe|một ô tô|một máy|một bể|một hồ|một tòa|một cây|một quả|một hộp|một túi|một lớp học|một trường|một gia đình|một nông|một vận động|một tàu|một máy bay|một vệ tinh|một quả bóng|một sân|một vườn|một ruộng|một ao|một giếng|một cầu|một tháp|một ngọn|một chiếc thang|mua|bán hàng|bán được|bán ra|mở bán|giá bán|giá tiền|giá vé|đơn giá|tiền|lãi|gửi ngân hàng|vay|dân số|tăng trưởng|nhiệt độ|vận tốc|quãng đường|thời gian đi|năng suất|sản lượng|doanh thu|chi phí|lợi nhuận)/i;
         for (const l of LEVELS) {
           for (const q of QTYPES) {
@@ -2148,10 +2153,12 @@ function baseChapter(chapter: string): string {
                 if (/Có thể bỏ qua điều kiện của bài toán|Kết quả đúng là/.test(x.content)) score -= 100;
                 if (!usedLessons.has(x.lesson ?? '')) score += 2;
                 if (!usedDangs.has(`${x.lesson}|${x.dang}`)) score += 2;
+                { const t = percentTargets.get(x.lesson ?? '') ?? percentTargets.get(x.chapter ?? '');
+                  if (t !== undefined) { const have = lessonCounts.get(x.lesson ?? '') ?? 0; score += Math.max(-6, Math.min(8, (t - have) * 2)); } }
                 if (score > bestScore) { bestScore = score; best = j; }
               }
               const picked = bucket.splice(best, 1)[0];
-              usedLessons.add(picked.lesson ?? ''); usedDangs.add(`${picked.lesson}|${picked.dang}`);
+              usedLessons.add(picked.lesson ?? ''); usedDangs.add(`${picked.lesson}|${picked.dang}`); lessonCounts.set(picked.lesson ?? '', (lessonCounts.get(picked.lesson ?? '') ?? 0) + 1);
               qs.push({ ...picked, points: partNeed[q] > 0 ? partPoints[q] / partNeed[q] : 0 });
             }
           }
@@ -3500,6 +3507,7 @@ function baseChapter(chapter: string): string {
                 const selectedLessonN = scopeMode === 'lesson' ? displayLessons.filter((l) => selectedLessons.includes(l.name)).length : scopeMode === 'chapter' ? displayLessons.filter((l) => selectedChapters.includes(baseChapter(l.name)) && !excludedLessons.includes(l.name)).length : displayLessons.length;
                 return (<>
                   <p className="scope-summary">Đã chọn <strong>{selectedLessonN}/{displayLessons.length} bài</strong>{selectedCount > 0 ? <> · <strong>{selectedCount.toLocaleString('vi-VN')} câu</strong> trong phạm vi</> : null}</p>
+                  {scopeMode !== 'all' && (() => { const items = scopeMode === 'lesson' ? displayLessons.filter((l) => selectedLessons.includes(l.name)).map((l) => ({ key: lessonTitle(l.name) || l.name, label: lessonTitle(l.name) || l.name })) : displayChapters.filter((c) => selectedChapters.includes(c.name)).map((c) => ({ key: c.name, label: c.name })); if (!items.length) return null; const sum = items.reduce((a, it) => a + (scopePercents[it.key] ?? 0), 0); return (<div className="dang-picker"><p className="scope-summary"><strong>Chọn % số câu theo {scopeMode === 'lesson' ? 'bài' : 'chương'}</strong> <span className="muted">(để trống = chia đều; tổng đang là {sum}%)</span></p>{items.map((it) => (<label key={it.key} style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between' }}><span>{it.label}</span><span><input type="number" min={0} max={100} style={{ width: 72 }} value={scopePercents[it.key] ?? ''} placeholder="%" onChange={(e) => setScopePercents({ ...scopePercents, [it.key]: Math.max(0, Math.min(100, Number(e.target.value))) })} /> %</span></label>))}<div className="scope-tools"><button type="button" onClick={() => { const each = Math.floor(100 / items.length); const next = { ...scopePercents }; items.forEach((it, i) => { next[it.key] = i === items.length - 1 ? 100 - each * (items.length - 1) : each; }); setScopePercents(next); }}>Chia đều 100%</button><button type="button" onClick={() => setScopePercents({})}>Xóa %</button></div></div>); })()}
                   {scopeMode === 'lesson' && (<>
                     <div className="scope-tools">
                       <input value={lessonSearch} onChange={(e) => setLessonSearch(e.target.value)} placeholder="Tìm bài…" aria-label="Tìm bài" />
