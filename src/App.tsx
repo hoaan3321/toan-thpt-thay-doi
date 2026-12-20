@@ -2932,10 +2932,24 @@ function baseChapter(chapter: string): string {
           }
           i = start + compSize - 1;
         }
+      } else if (lower.endsWith('.pdf')) {
+        const w = window as unknown as { pdfjsLib?: { GlobalWorkerOptions: { workerSrc: string }; getDocument: (o: { data: ArrayBuffer }) => { promise: Promise<{ numPages: number; getPage: (n: number) => Promise<{ getTextContent: () => Promise<{ items: Array<{ str?: string }> }> }> }> } } };
+        if (!w.pdfjsLib) {
+          await new Promise<void>((resolve, reject) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'; sc.onload = () => resolve(); sc.onerror = () => reject(new Error('Không tải được bộ đọc PDF.')); document.head.appendChild(sc); });
+        }
+        const lib = w.pdfjsLib!;
+        lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        const pdf = await lib.getDocument({ data: buf }).promise;
+        const pages: string[] = [];
+        for (let n = 1; n <= Math.min(pdf.numPages, 30); n++) {
+          const page = await pdf.getPage(n);
+          const tc = await page.getTextContent();
+          pages.push(tc.items.map((it) => it.str || '').join(' '));
+          if (pages.join(' ').length > 9000) break;
+        }
+        text = pages.join('\n');
       } else {
-        text = new TextDecoder('latin1').decode(buf).replace(/\\[()\\]/g, ' ');
-        const parts = [...text.matchAll(/\(([^()]{2,})\)\s*Tj/g)].map((m) => m[1]);
-        if (parts.join(' ').length > 200) text = parts.join(' ');
+        text = new TextDecoder().decode(buf);
       }
       text = text.replace(/[ \t]+/g, ' ').trim().slice(0, 9000);
       if (text.length < 80) throw new Error('Không đọc được chữ trong file (PDF dạng ảnh quét cần OCR). Thầy thử file Word hoặc PDF có chữ nhé.');
