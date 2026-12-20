@@ -2941,31 +2941,44 @@ function baseChapter(chapter: string): string {
         lib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         const pdf = await lib.getDocument({ data: buf }).promise;
         const pages: string[] = [];
-        for (let n = 1; n <= Math.min(pdf.numPages, 30); n++) {
+        for (let n = 1; n <= Math.min(pdf.numPages, 60); n++) {
           const page = await pdf.getPage(n);
           const tc = await page.getTextContent();
           pages.push(tc.items.map((it) => it.str || '').join(' '));
-          if (pages.join(' ').length > 9000) break;
+          if (pages.join(' ').length > 120000) break;
         }
         text = pages.join('\n');
       } else {
         text = new TextDecoder().decode(buf);
       }
-      text = text.replace(/[ \t]+/g, ' ').trim().slice(0, 9000);
+      text = text.replace(/[ \t]+/g, ' ').trim().slice(0, 120000);
       if (text.length < 80) throw new Error('Không đọc được chữ trong file (PDF dạng ảnh quét cần OCR). Thầy thử file Word hoặc PDF có chữ nhé.');
-      setImportMsg('AI đang phân loại mức độ, dạng bài và tách câu hỏi…');
-      const prompt = `Bạn là chuyên gia Toán THPT KNTT. Từ nội dung file dưới đây, tách thành các câu hỏi hoàn chỉnh. Chỉ lấy câu có đủ dữ kiện và xác định được đáp án chắc chắn; câu lỗi/thiếu dữ kiện thì bỏ. Trả về DUY NHẤT một mảng JSON, mỗi phần tử: {"chapter":"chương","lesson":"tên bài học","dang":"dạng toán cụ thể","level":"NB|TH|VD|VDC","qtype":"single|tf|short|essay","content":"đề bài, công thức LaTeX trong $...$","options":["phương án A","B","C","D"],"correct":"đáp án","explanation":"lời giải ngắn gọn"}. Câu Đúng/Sai giữ nguyên 4 ý a-d trong content, correct dạng "a) Đúng; b) Sai; c) Đúng; d) Sai". Câu trả lời ngắn đáp án tối đa 4 chữ số. Tối đa 12 câu, lời giải thật ngắn.\n\nNỘI DUNG FILE:\n${text}`;
-      const res = await fetch('/api/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], model: 'auto' }) });
-      const data = await res.json().catch(() => ({}));
-      const reply = String(data.text || data.reply || data.answer || data.content || '');
-      const match = reply.match(/\[[\s\S]*\]/);
-      if (!match) throw new Error('AI chưa trả về danh sách câu hỏi. Thầy thử lại hoặc chia file nhỏ hơn nhé.');
-      const items = JSON.parse(match[0]) as Array<Record<string, unknown>>;
+      // File dài: chia đoạn chồng lấp 800 ký tự để không mất câu ở ranh giới đoạn,
+      // AI xử lí từng đoạn, câu trùng giữa các đoạn bị loại theo nội dung chuẩn hoá.
+      const chunks: string[] = [];
+      for (let start = 0; start < text.length && chunks.length < 16; start += 6700) chunks.push(text.slice(start, start + 7500));
       let added = 0;
-      for (const it of items) {
+      let failedChunks = 0;
+      const seen = new Set<string>();
+      for (let ci = 0; ci < chunks.length; ci++) {
+        setImportMsg(`AI đang phân loại mức độ, dạng bài và tách câu hỏi… đoạn ${ci + 1}/${chunks.length}, đã nhập ${added} câu.`);
+        const prompt = `Bạn là chuyên gia Toán THPT KNTT. Từ nội dung file dưới đây, tách thành các câu hỏi hoàn chỉnh. Chỉ lấy câu có đủ dữ kiện và xác định được đáp án chắc chắn; câu lỗi/thiếu dữ kiện thì bỏ. Trả về DUY NHẤT một mảng JSON, mỗi phần tử: {"chapter":"chương","lesson":"tên bài học","dang":"dạng toán cụ thể","level":"NB|TH|VD|VDC","qtype":"single|tf|short|essay","content":"đề bài, công thức LaTeX trong $...$","options":["phương án A","B","C","D"],"correct":"đáp án","explanation":"lời giải ngắn gọn"}. Câu Đúng/Sai giữ nguyên 4 ý a-d trong content, correct dạng "a) Đúng; b) Sai; c) Đúng; d) Sai". Câu trả lời ngắn đáp án tối đa 4 chữ số. Tối đa 12 câu, lời giải thật ngắn.\n\nNỘI DUNG FILE (đoạn ${ci + 1}/${chunks.length}):\n${chunks[ci]}`;
+        let items: Array<Record<string, unknown>> = [];
+        try {
+          const res = await fetch('/api/ai-chat', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], model: 'auto' }) });
+          const data = await res.json().catch(() => ({}));
+          const reply = String(data.text || data.reply || data.answer || data.content || '');
+          const match = reply.match(/\[[\s\S]*\]/);
+          if (!match) throw new Error('no-json');
+          items = JSON.parse(match[0]) as Array<Record<string, unknown>>;
+        } catch { failedChunks++; continue; }
+        for (const it of items) {
         const content = String(it.content || '').trim();
         const correct = String(it.correct || '').trim();
         if (!content || !correct) continue;
+        const fingerprint = content.toLowerCase().replace(/[^a-z0-9à-ỹ]/gi, '');
+        if (seen.has(fingerprint)) continue;
+        seen.add(fingerprint);
         const qtype = ['single', 'tf', 'short', 'essay'].includes(String(it.qtype)) ? String(it.qtype) : 'essay';
         const level = ['NB', 'TH', 'VD', 'VDC'].includes(String(it.level)) ? String(it.level) : 'TH';
         await supabaseInsert('questions', {
@@ -2978,8 +2991,10 @@ function baseChapter(chapter: string): string {
           image_key: '', image_url: '', geogebra: '',
         }, true);
         added++;
+        }
       }
-      setImportMsg(added ? `Đã nhập ${added} câu vào ngân hàng lớp ${importGrade}, AI đã phân loại mức độ và dạng bài.` : 'Không có câu nào đủ chắc chắn để nhập.');
+      if (!added && failedChunks === chunks.length) throw new Error('AI chưa trả về danh sách câu hỏi. Thầy thử lại nhé.');
+      setImportMsg(added ? `Đã nhập ${added} câu vào ngân hàng lớp ${importGrade} từ ${chunks.length} đoạn của file, AI đã phân loại mức độ và dạng bài.${failedChunks ? ` Có ${failedChunks} đoạn AI lỗi nên chưa nhập được đoạn đó.` : ''}` : 'Không có câu nào đủ chắc chắn để nhập.');
       await loadOverview();
     } catch (e) { setImportMsg(e instanceof Error ? e.message : String(e)); } finally { setLoading(false); }
   }
@@ -4409,7 +4424,7 @@ function baseChapter(chapter: string): string {
           <div className="filters"><button className="primary" onClick={() => void saveAdminQuestion()}>Lưu câu hỏi</button><button onClick={() => void deleteAdminQuestion()}>Xóa câu</button></div>
           <section className="card" style={{ marginTop: 16 }}>
             <h3>Nhập câu hỏi từ file PDF / Word bằng AI</h3>
-            <p className="muted">Tải file lên, AI tự tách câu, phân loại mức độ NB/TH/VD/VDC, dạng bài và đưa vào ngân hàng. Câu thiếu dữ kiện hoặc đáp án không chắc sẽ bị bỏ.</p>
+            <p className="muted">Tải file lên, AI tự tách câu, phân loại mức độ NB/TH/VD/VDC, dạng bài và đưa vào ngân hàng. File dài sẽ được chia đoạn xử lí lần lượt tới hết file (tối đa 60 trang đầu), câu trùng bị loại. Câu thiếu dữ kiện hoặc đáp án không chắc sẽ bị bỏ.</p>
             <div className="filters">
               <label>Lớp nhập vào<select value={importGrade} onChange={(e) => setImportGrade(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((g) => <option key={g} value={g}>{gradeLabel(g)}</option>)}</select></label>
               <label className="primary" style={{ cursor: 'pointer', padding: '10px 16px', borderRadius: 12 }}>Tải file PDF / Word<input type="file" accept=".pdf,.docx" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) void importFileWithAi(f); e.target.value = ''; }} /></label>
