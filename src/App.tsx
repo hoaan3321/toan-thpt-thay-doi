@@ -3417,12 +3417,12 @@ function baseChapter(chapter: string): string {
             <section className="card dash-card"><span className="dash-icon">✎</span><h3>Dạy học trên lớp</h3><p className="muted">Lý thuyết, Toán tiếng Anh và luyện tập cá nhân hoá.</p><div className="filters"><button onClick={() => setTab('theory')}>Lý thuyết</button><button onClick={() => setTab('english')}>Toán tiếng Anh</button><button onClick={() => setTab('practice')}>Tự luyện</button><button onClick={() => setTab('news')}>Tin giáo dục</button></div></section>
             <section className="card dash-card"><span className="dash-icon">★</span><h3>Trò chơi ôn tập</h3><p className="muted">15 trò chơi có âm thanh, sân khấu 3D/thực tế ảo và kỷ lục cho học sinh.</p><button className="primary" onClick={() => setTab('games')}>Mở trò chơi</button></section>
           </div>
-          <div className="grid stats-grid">
+          <details className="stats-details"><summary>Thống kê ngân hàng câu hỏi</summary><div className="grid stats-grid">
             <section className="card metric-card"><h2>Tổng số câu</h2><p className="big">{overview?.total ?? '—'}</p><p>Lý thuyết: {overview?.theory ?? '—'} bài</p><p>Toán tiếng Anh: <strong>{englishTotalAll || '—'}</strong> câu</p><button className="primary" onClick={() => setTab('english')}>Mở Toán tiếng Anh</button></section>
             <section className="card metric-card"><h2>Theo lớp</h2>{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((g) => <p key={g}>{gradeLabel(g)}: <strong>{overview?.byGrade[g] ?? '—'}</strong></p>)}</section>
             <section className="card metric-card"><h2>Theo mức</h2>{LEVELS.map((l) => <p key={l}>{l}: <strong>{overview?.byLevel[l] ?? '—'}</strong></p>)}</section>
             <section className="card metric-card"><h2>Theo phần</h2>{QTYPES.map((q) => <p key={q}>{QTYPE_LABEL[q]}: <strong>{overview?.byType[q] ?? '—'}</strong></p>)}</section>
-          </div>
+          </div></details>
         </main>
       )}
 

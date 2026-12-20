@@ -803,3 +803,23 @@ h2, h3 { letter-spacing: -.01em; }
 .modal-answers button,.ocean-qbox button{min-height:56px;font-size:1.05rem;border-radius:14px}
 .ocean-scene{min-height:300px;border-radius:20px;background:linear-gradient(180deg,#7dd3fc,#0284c7 70%,#fde68a)}
 .ocean-creature{font-size:3rem;filter:drop-shadow(0 6px 6px rgba(0,0,0,.25))}
+
+/* Trang chủ gọn bắt mắt 20/12 */
+.dash-hero{background:linear-gradient(120deg,#1d4ed8,#7c3aed 55%,#db2777);color:#fff;border:none}
+.dash-hero .hero-eyebrow{color:#fde68a;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.dash-hero h2{font-size:clamp(1.6rem,4vw,2.4rem);margin:.2em 0}
+.dash-hero .hero-desc{color:#e0e7ff;max-width:56ch}
+.dash-hero .hero-stats span{background:#ffffff22;border:1px solid #ffffff44;border-radius:999px;padding:6px 14px}
+.dash-hero .hero-ghost{background:#fff;color:#1d4ed8;border:none;font-weight:700}
+.dash-groups{gap:14px}
+.dash-card{border-top:6px solid #2563eb}
+.dash-card:nth-child(2){border-top-color:#059669}
+.dash-card:nth-child(3){border-top-color:#d97706}
+.dash-card:nth-child(4){border-top-color:#db2777}
+.dash-icon{font-size:1.8rem}
+.stats-details{margin-top:14px}
+.stats-details>summary{cursor:pointer;font-weight:800;padding:12px 16px;background:#eff6ff;border-radius:14px}
+.quick-steps{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.quick-step{white-space:nowrap;border-radius:999px}
+.flow-strip{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:720px){.flow-strip{grid-template-columns:1fr}.dash-hero .hero-art{display:none}}
