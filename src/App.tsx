@@ -143,7 +143,7 @@ interface PaymentSettings {
 
 
 function paymentContent(code: string): string {
-  const phrases = ['Thanh toan goi Toan Thay Doi', 'Phi su dung Toan Thay Doi', 'Thanh toan dich vu hoc Toan', 'Gia han goi Toan Thay Doi', 'Thanh toan tai khoan hoc Toan'];
+  const phrases = ['Thanh toan goi Toan Thay Doi', 'Phi su dung Toan Thay Doi', 'Thanh toan dich vu hoc Toan', 'Gia han goi Toan Thay Doi', 'Thanh toan tai khoan hoc Toan', 'Dang ky goi Toan Thay Doi', 'Thanh toan khoa hoc Toan', 'Phi hoc Toan truc tuyen', 'Mo khoa Toan Thay Doi', 'Thanh toan ung dung hoc Toan'];
   let h = 0; for (const ch of code) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return `${phrases[h % phrases.length]} ${code}`;
 }
